@@ -337,6 +337,27 @@ class EngineTest(unittest.TestCase):
         bot.on_start()
         self.assertEqual(bot.ladder.since, self.clock.t)
 
+    def test_idle_stop(self):
+        bot = self.make(idle_stop_hours=24)
+        bot.on_start()
+        self.clock.t += 23 * 3600
+        self.assertFalse(bot._idle_stop())
+        self.play(bot, "up")                          # a bet: the 24 h count again from it
+        self.clock.t += 23 * 3600
+        self.assertFalse(bot._idle_stop())
+        self.clock.t += 2 * 3600
+        self.assertTrue(bot._idle_stop())
+        self.assertEqual(bot.halted, "idle")
+        again = Bot(bot.cfg, bot.client, self.pm, clock=self.clock)
+        again.on_start(resumed=True)                  # an app restart doesn't restart the count...
+        self.assertTrue(again._idle_stop())
+        again.on_start()                              # ...pressing Start does
+        self.assertFalse(again._idle_stop())
+        off = self.make(idle_stop_hours=0)
+        off.on_start()
+        self.clock.t += 100 * 3600
+        self.assertFalse(off._idle_stop())
+
     def test_longest_ladder(self):
         bot = self.make(recover_wins=2)
         for r in ("down", "down", "up", "down", "up", "up"):   # L L W L W W: one cycle of 6 bets, cleared

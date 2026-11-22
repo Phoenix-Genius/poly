@@ -1,4 +1,4 @@
-"""conditions Bet mode: AND/OR conditions on time left, the coin's move and the side's price."""
+"""conditions Bet mode: on/off (AND) conditions on time left, the coin's move and the side's price."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,6 +31,12 @@ class UpgradeTest(unittest.TestCase):
         for c in (hit, time, lead, move):
             c.validate()
 
+    def test_or_became_and(self):
+        """OR and ANDs _ ORs were dropped (2026-11-23): old settings with OR load as AND, cond_join is ignored."""
+        old = cfg(cond_join="or", cond_time="or", cond_time_sec=90, cond_move="and", cond_move_usd=20, cond_price="or")
+        self.assertEqual(old.conditions(), {"time": "and", "move": "and", "price": "and"})
+        self.assertFalse(hasattr(old, "cond_join"))
+
     def test_old_config_file_is_upgraded_on_load(self):
         import json
         from poly_bot.config import load_config, save_settings
@@ -58,51 +64,6 @@ class SidesAllowedTest(unittest.TestCase):
         self.assertEqual(sides_allowed(c, 60, 12.5, {"up": 0.97, "down": 0.04})[0], [])   # Up above Price to
         self.assertEqual(sides_allowed(c, 60, None, p)[0], [])      # no live price yet
 
-    def test_or_is_enough_with_one(self):
-        c = cfg(cond_move="or", cond_move_usd=50, cond_price="or", cond_price_min=0.85, cond_price_max=0.99)
-        self.assertEqual(sides_allowed(c, 200, 60.0, {"up": 0.7, "down": 0.31})[0], ["up"])      # move only
-        self.assertEqual(sides_allowed(c, 200, 5.0, {"up": 0.12, "down": 0.9})[0], ["down"])     # price only
-        self.assertEqual(sides_allowed(c, 200, 60.0, {"up": 0.1, "down": 0.9})[0], ["down", "up"])  # each one side
-        sides, why = sides_allowed(c, 200, 5.0, {"up": 0.5, "down": 0.51})
-        self.assertEqual(sides, [])
-        self.assertIn(" or ", why)
-
-    def test_or_join_an_or_alone_or_all_ands(self):
-        # time OR (move AND price): the owner's "A or (B and C)"
-        c = cfg(cond_join="or", cond_time="or", cond_time_sec=90, cond_move="and", cond_move_usd=20,
-                cond_price="and", cond_price_min=0.6, cond_price_max=0.85)
-        p = {"up": 0.7, "down": 0.31}
-        self.assertEqual(sides_allowed(c, 200, 25.0, p)[0], ["up"])           # move and price, early in the round
-        self.assertEqual(sides_allowed(c, 200, 5.0, p)[0], [])                # neither branch
-        self.assertEqual(sides_allowed(c, 60, 5.0, p)[0], ["down", "up"])     # time alone (both; the leader is bet)
-        sides, why = sides_allowed(c, 200, 5.0, p)
-        self.assertIn("(all ANDs), or", why)
-        self.assertEqual(entry_span(c, 300), (0.0, 295))                       # the AND branch may pass from the start
-        self.assertEqual(conditions_text(c), "time <= 90s OR (move >= $20 AND price 0.60-0.85)")
-        # the same settings with ANDs _ ORs = and: (time) AND move AND price
-        c2 = cfg(cond_join="and", cond_time="or", cond_time_sec=90, cond_move="and", cond_move_usd=20,
-                 cond_price="and", cond_price_min=0.6, cond_price_max=0.85)
-        self.assertEqual(sides_allowed(c2, 200, 25.0, p)[0], [])
-        self.assertEqual(sides_allowed(c2, 60, 25.0, p)[0], ["up"])
-
-    def test_or_join_is_the_same_without_mixing(self):
-        for ops in (("and", "and", "and"), ("or", "or", "or"), ("and", "off", "and"), ("off", "or", "or")):
-            a = cfg(cond_join="and", cond_time=ops[0], cond_move=ops[1], cond_price=ops[2], cond_move_usd=10,
-                    cond_price_min=0.6, cond_price_max=0.9)
-            b = cfg(cond_join="or", cond_time=ops[0], cond_move=ops[1], cond_price=ops[2], cond_move_usd=10,
-                    cond_price_min=0.6, cond_price_max=0.9)
-            for left, move, p in ((200, 15.0, {"up": 0.7, "down": 0.3}), (60, -3.0, {"up": 0.95, "down": 0.06}),
-                                  (60, 15.0, {"up": 0.5, "down": 0.5})):
-                self.assertEqual(sides_allowed(a, left, move, p)[0], sides_allowed(b, left, move, p)[0], ops)
-
-    def test_and_with_ors(self):
-        c = cfg(cond_time="and", cond_time_sec=90, cond_move="or", cond_move_usd=30,
-                cond_price="or", cond_price_min=0.9, cond_price_max=0.99)
-        self.assertEqual(sides_allowed(c, 100, 40.0, {"up": 0.6, "down": 0.41})[0], [])          # time not yet
-        self.assertEqual(sides_allowed(c, 80, 40.0, {"up": 0.6, "down": 0.41})[0], ["up"])
-        self.assertEqual(sides_allowed(c, 80, 1.0, {"up": 0.05, "down": 0.95})[0], ["down"])
-        self.assertEqual(conditions_text(c), "time <= 90s AND (move >= $30 OR price 0.90-0.99)")
-
     def test_time_alone_allows_both(self):
         c = cfg(cond_time="and", cond_time_sec=60)
         self.assertEqual(sides_allowed(c, 50, None, {"up": 0.6, "down": 0.41})[0], ["down", "up"])
@@ -123,10 +84,9 @@ class SidesAllowedTest(unittest.TestCase):
     def test_window_cap_and_plan_price(self):
         c = cfg(cond_time="and", cond_time_sec=90, cond_price="and", cond_price_max=0.95, hit_max_price=0.9)
         self.assertEqual(entry_span(c, 300), (210, 295))
-        self.assertEqual(entry_span(cfg(cond_time="or", cond_price="or"), 300), (0.0, 295))
+        self.assertEqual(entry_span(cfg(cond_price="and"), 300), (0.0, 295))     # no Time: from the start
         self.assertEqual(buy_cap(c), 0.95)                       # Price to is the limit; Pay at most isn't used
         self.assertEqual(plan_price(c), 0.95)
-        self.assertEqual(buy_cap(cfg(cond_move="and", cond_price="or", cond_price_max=0.9)), 0.9)   # also for OR
         self.assertEqual(buy_cap(cfg(cond_move="and")), 0.99)    # no Price condition: no limit
         self.assertEqual(buy_cap(cfg(cond_price="and", cond_price_min=0.8)), 0.95)   # Price to empty = 0.95
 
@@ -236,20 +196,6 @@ class ConditionsEngineTest(unittest.TestCase):
         bot.tick()
         self.assertEqual(bot.bet["side"], "down")
 
-    def test_price_to_is_the_limit_for_an_or_move(self):
-        self.feed(64750.0, 64700.0)                     # $50 up: Move (OR) passes for Up
-        self.pm.prices.update(up=0.97, down=0.04)
-        bot = self.make(cond_time="off", cond_move="or", cond_price="or", cond_price_max=0.95, hit_max_price=0.99)
-        self.clock.t += 220
-        bot.tick()
-        self.assertIsNone(bot.bet)
-        self.assertIn("above Price to 0.95", bot.message)
-        self.pm.prices.update(up=0.94, down=0.07)
-        bot.tick()
-        self.assertEqual(bot.bet["side"], "up")
-
-
-class ConditionsSimTest(unittest.TestCase):
     def test_entry_on_the_coins_position_then(self):
         from poly_bot.simulate import entry_for
         c = cfg(cond_time="and", cond_time_sec=90, cond_move="and", cond_move_usd=10)
@@ -277,7 +223,7 @@ class ConditionsSimTest(unittest.TestCase):
     def test_default_gap(self):
         from poly_bot.simulate import DEFAULT_GAP, default_gap
         self.assertEqual(default_gap(cfg(cond_move="and", cond_price="and")), DEFAULT_GAP["hit"])
-        self.assertEqual(default_gap(cfg(cond_move="and", cond_price="or")), DEFAULT_GAP["move"])
+        self.assertEqual(default_gap(cfg(cond_move="and")), DEFAULT_GAP["move"])
         self.assertEqual(default_gap(cfg(cond_time="and")), DEFAULT_GAP["time"])
 
     def test_price_only_needs_no_coin(self):

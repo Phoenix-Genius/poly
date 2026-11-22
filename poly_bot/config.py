@@ -15,7 +15,7 @@ TIMEFRAMES = ["5m", "15m", "1h", "4h", "daily"]
 SIDE_MODES = ["alternate", "follow_last", "opposite_last", "cheaper", "leader", "up_only", "down_only",
               "flip_on_loss", "flip_on_win", "random", "trend_random", "trend_follow"]
 TREND_WINDOWS = ["month", "30d", "7d", "3d", "1d", "12h", "6h"]
-COND_OPS = ["off", "and", "or"]
+COND_OPS = ["off", "and"]          # conditions are on (and: all must be true) or off; OR was dropped 2026-11-23
 
 # key: (default, type, options-or-None, label, help)
 FIELDS: dict[str, tuple] = {
@@ -43,6 +43,10 @@ FIELDS: dict[str, tuple] = {
                         "Stop once Profit since Reset reaches this, e.g. 20 (Stop/Start and app restarts don't change it; "
                         "Reset starts counting again). "
                         "Empty (or 0) = off: the bot runs until you stop it."),
+    "idle_stop_hours": (24.0, "number", None, "Stop if no bet for (hours)",
+                        "Stop by itself when it has placed no bet for this long since the last bet (or since you "
+                        "pressed Start), e.g. a bot whose budget can't pay a bet any more or whose conditions never "
+                        "come. Press Start to give it another go. Empty (or 0) = off."),
     # --- sizing -----------------------------------------------------------------------------------------
     "sizing": ("recover", "select", ["recover", "multiply", "percent"], "Bet sizing",
                "recover = each bet is sized so one win pays back every loss of the streak plus the Profit per "
@@ -84,15 +88,14 @@ FIELDS: dict[str, tuple] = {
     # --- side -------------------------------------------------------------------------------------------
     "entry_mode": ("side", "select", ["side", "conditions"], "Bet mode",
                    "side = pick a side by the Side mode and buy it near 50 cents early in the round (Min/Max price, "
-                   "Entry window). conditions = bet when your Time left, Move and Price conditions are met, each "
-                   "AND (must be true) or OR (one of the ORs is enough), e.g. 90 s or less left AND moved $10+ AND "
-                   "the side costs 0.75-0.95; Move picks the way the coin moved, Price the side in range, and when "
+                   "Entry window). conditions = bet when every condition you switched on (Time left, Move, Price) "
+                   "is true, e.g. 90 s or less left AND moved $10+ AND the side costs 0.75-0.95; Move picks the way the coin moved, Price the side in range, and when "
                    "both sides pass it bets the leader (the dearer side). A higher price wins more often but pays "
                    "less: at 0.75 a win pays about 0.24 per share and a loss costs about 0.76, so it has to win "
                    "about 77% to break even, and each martingale step costs about 4x the last."),
     # --- conditions mode -----------------------------------------------------------------------------------------
     "cond_time": ("and", "select", COND_OPS, "Time left",
-                  "conditions mode: off, AND (must be true) or OR (this or another OR condition). True while this many "
+                  "conditions mode: on or off (every condition that is on must be true). True while this many "
                   "seconds or fewer are left in the round (≤ s left). Doesn't pick a side."),
     "cond_time_sec": (90, "int", None, "≤ s left",
                       "conditions mode: the Time left condition is true from this many seconds before the end, e.g. 90, "
@@ -102,26 +105,20 @@ FIELDS: dict[str, tuple] = {
                           "left, so the bot stops entering then, e.g. ≤ 240 and ≥ 180 = only 60-120 s into a 5m round. "
                           "0 (or empty) = no limit: until 5 s before the end."),
     "cond_move": ("and", "select", COND_OPS, "Move",
-                  "conditions mode: off, AND or OR. True for Up while the coin's live price (Chainlink, what the round "
+                  "conditions mode: on or off. True for Up while the coin's live price (Chainlink, what the round "
                   "settles on) is the ≥ $ from beat amount above the round's Price To Beat, for Down while it is that far "
                   "below. Checked on the price right now, not the highest it reached."),
     "cond_move_usd": (10.0, "number", None, "≥ $ from beat",
                       "conditions mode: how many dollars from the Price To Beat the Move condition needs, e.g. 10 for BTC."),
     "cond_price": ("and", "select", COND_OPS, "Price",
-                   "conditions mode: off, AND or OR. True for each side whose price (best ask) is between Price from and "
+                   "conditions mode: on or off. True for each side whose price (best ask) is between Price from and "
                    "Price to."),
     "cond_price_min": (0.0, "number", None, "Price from",
                        "conditions mode: the Price condition's lowest price per share, e.g. 0.75. Empty = 0.50: "
                        "the favourite only, never the side the market expects to lose."),
     "cond_price_max": (0.0, "number", None, "Price to",
                        "conditions mode: the Price condition's highest price per share, e.g. 0.95. Also the most the bot "
-                       "ever pays per share (the order's limit, so a fill can't slip above it), even when the bet "
-                       "came from an OR Move. Empty = 0.95. Price off = no limit (up to 0.99)."),
-    "cond_join": ("and", "select", ["and", "or"], "ANDs _ ORs",
-                  "conditions mode: how the OR conditions join the AND conditions. and = every AND condition AND at "
-                  "least one OR, e.g. Time OR, Move OR, Price AND = (time or move) and price. or = all the AND "
-                  "conditions together, OR any one OR condition alone, e.g. Time OR, Move AND, Price AND = time or "
-                  "(move and price). Same either way when every condition is AND, or every one is OR."),
+                       "ever pays per share (the order's limit, so a fill can't slip above it). Empty = 0.95. Price off = no limit (up to 0.99)."),
     "side_mode": ("alternate", "select", SIDE_MODES, "Side mode",
                   "side mode: which side to bet. alternate = Up, Down, Up, Down... follow_last = bet what the last finished round was "
                   "(momentum). opposite_last = bet against it. cheaper = the side with the lower price. "
@@ -189,8 +186,11 @@ def upgrade(values: dict) -> dict:
             if cap:
                 off.update(cond_price="and", cond_price_max=cap)
         v.update(off, entry_mode="conditions")
-    for old in ("hit_price", "hit_max_price", "time_left_sec", "time_min_price", "move_usd"):
+    for old in ("hit_price", "hit_max_price", "time_left_sec", "time_min_price", "move_usd", "cond_join"):
         v.pop(old, None)
+    for c in ("cond_time", "cond_move", "cond_price"):      # OR was dropped (2026-11-23): an OR condition becomes AND
+        if v.get(c) == "or":
+            v[c] = "and"
     return v
 
 
@@ -277,7 +277,7 @@ class BotConfig:
             raise ValueError("Bot name: 40 characters at most")
         if self.paper_balance_usd <= 0:
             raise ValueError("Paper balance must be more than 0")
-        for key in ("budget_usd", "stop_profit_usd", "max_steps", "entry_window_sec"):
+        for key in ("budget_usd", "stop_profit_usd", "idle_stop_hours", "max_steps", "entry_window_sec"):
             if getattr(self, key) < 0:
                 raise ValueError(f"{FIELDS[key][3]} can't be negative")
         if self.base_profit_usd <= 0:

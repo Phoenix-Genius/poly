@@ -32,7 +32,8 @@ from .paper import PaperClient
 from .history import MIN_ROUNDS, CoinPaths, History
 from .simulate import default_gap, needs_coin, price_gap, simulate
 from .strategy import build_ladder, buy_cap, plan_price, recover_part, steps_that_fit, streak_sizing
-from .charts import budget_history
+from .charts import budget_history, jst_unix
+from .stats import stats_detail
 from .rounds import official, rounds_view
 from .wallet_history import wallet_history
 from .trades import append_event, read_events, read_trades
@@ -176,7 +177,7 @@ class Controller:
         except OSError:
             return ""
 
-    def start(self) -> dict:
+    def start(self, resumed: bool = False) -> dict:
         self._check_owned()
         if self.archived:
             raise ValueError("This bot is archived. Restore it first.")
@@ -187,7 +188,7 @@ class Controller:
             self.last_check = self.bot.client.check()            # keys, location, approvals: refuse now, not later
             self.log.info("LIVE trading with wallet %s, balance $%.2f, budget $%.2f", self.last_check["wallet"],
                           self.last_check["balance"], self.cfg.budget_usd)
-        self.bot.on_start()
+        self.bot.on_start(resumed)
         self.stop_event = threading.Event()
         self.thread = threading.Thread(target=self.bot.run, args=(self.stop_event,), daemon=True, name=self.id)
         self.thread.start()
@@ -489,12 +490,14 @@ class Controller:
             "streak_lost": round(b.ladder.streak_lost, 2), "wins": b.ladder.wins, "losses": b.ladder.losses,
             "held_since": b.ladder.since or None, "ladder_ends": b.ladder.ends,
             "longest": b.ladder.longest, "cycle_bets": b.ladder.cyc_bets, "trend": b.trend_now,
+            "avg_entry": avg_entry(trades, b.ladder.since, b.bet),
             "all_wins": (aw := sum(1 for t in trades if t.get("side") == t.get("result"))),
             "all_losses": len(trades) - aw,                 # every bet in History, Resets or not
             "wins_left": (b.ladder.wins_left or self.cfg.recover_wins) if b.ladder.streak_lost > 0 else 0,
             "bet": bet,
             "next_in": fmt_secs(next_start - now) if next_start else "",
             "round": b.live.get("round") if self.running and not b.bet else None,
+            "missed_now": missed_now(trades, b.live.get("round") if self.running and not b.bet else None),
             "ladder": self._ladder(self.cfg, plan_price(self.cfg), b.ladder.step, b.ladder.base),
             "trades": shown,
             # Resets and settings changes since the oldest bet shown (all of them while every bet is shown)
@@ -551,6 +554,12 @@ class Controller:
             return got[2]
         self._chance = (slug, now, mid)
         return mid
+
+    def stats(self) -> dict:
+        """The Statistics tile's details (click a row): see stats.stats_detail()."""
+        b = self.bot
+        return stats_detail(with_gaps(read_trades(self.cfg.trade_log)), read_events(self.folder), b.ladder.since,
+                            self.cfg.recover_wins, ROUND_LEN.get(self.cfg.timeframe, 300))
 
     def balance_history(self) -> dict:
         """The Balance tile's chart: the balance bet by bet, money put in / taken out, and trading's share."""
@@ -624,6 +633,36 @@ def with_gaps(trades: list[dict]) -> list[dict]:
             prev = r
         out.append({**t, "missed": missed, "bet_left": left})
     return out
+
+
+def missed_now(trades: list[dict], cur: Optional[dict]) -> Optional[int]:
+    """While waiting: rounds since the last bet's round that got no bet, not counting the round now (like History's
+    missed); None with no bet yet, a different timeframe, or the last bet in the round now."""
+    if not cur or not trades:
+        return None
+    r, last = round_of(cur.get("slug", "")), round_of(trades[-1].get("round", ""))
+    if not r or not last or r[1] != last[1] or r[0] <= last[0]:
+        return None
+    return (r[0] - last[0]) // r[1] - 1
+
+
+def avg_entry(trades: list[dict], since: float, bet: Optional[dict] = None) -> Optional[dict]:
+    """The average time into the round the bot bought, over the bets since `since` (with_gaps rows, plus the open
+    bet): {"in": seconds after the round started, "left": seconds before it ended, "n": bets}; None for none."""
+    if not since:
+        return None
+    ins, lefts = [], []
+    for t in trades:
+        r, placed = round_of(t.get("round", "")), jst_unix(t.get("placed", ""))
+        if r and placed is not None and placed >= since and t.get("bet_left") not in ("", None):
+            lefts.append(float(t["bet_left"]))
+            ins.append(r[1] - float(t["bet_left"]))
+    if bet and bet.get("placed") and bet.get("start") and bet.get("end") and bet["placed"] >= since:
+        ins.append(max(0.0, bet["placed"] - bet["start"]))
+        lefts.append(max(0.0, bet["end"] - bet["placed"]))
+    if not ins:
+        return None
+    return {"in": round(sum(ins) / len(ins)), "left": round(sum(lefts) / len(lefts)), "n": len(ins)}
 
 
 ALL_HISTORY_MAX = 3000
@@ -747,8 +786,14 @@ class App:
                 trades = read_trades(c.cfg.trade_log)
             except Exception:  # noqa: BLE001 - one unreadable log must not hide the others
                 trades = []
+            try:                    # for the Step bars: Recover over changes, and Resets / ladder ends closing a cycle
+                marks = [{"time": e.get("time", ""), "kind": e.get("kind"), "text": e.get("text", "")} for e in read_events(c.folder)
+                         if e.get("kind") in ("reset", "paper_reset", "ladder_end")
+                         or (e.get("kind") == "settings" and "Recover over (wins)" in str(e.get("text", "")))]
+            except Exception:  # noqa: BLE001
+                marks = []
             bots.append({"id": c.id, "name": c.cfg.display_name, "network": c.cfg.network, "running": c.running,
-                         "settings": c.cfg.settings(), **bot_results(trades)})
+                         "settings": c.cfg.settings(), "step_events": marks, **bot_results(trades)})
             for t in trades:
                 bets.append({**t, "bot": c.id, "bot_name": c.cfg.display_name, "network": c.cfg.network})
         bets.sort(key=lambda t: t.get("time") or "", reverse=True)
@@ -1025,7 +1070,7 @@ class App:
         for c in self.controllers.values():
             if c.should_resume and not c.running:
                 try:
-                    c.start()
+                    c.start(resumed=True)
                     log.info("Started bot %s again (it was running when the app stopped)", c.id)
                 except Exception as e:  # noqa: BLE001 - one bot's problem mustn't keep the app down
                     c.log.warning("Couldn't start again after the app restarted: %s", e)
@@ -1143,6 +1188,8 @@ def make_handler(app: Optional[App], public_hosts: tuple = ()):
                 return self._call(lambda: app.get(m.group(1)).status())
             if m and m.group(2) == "history":
                 return self._call(lambda: app.get(m.group(1)).history())
+            if m and m.group(2) == "stats":                      # the Statistics tile's details
+                return self._call(lambda: app.get(m.group(1)).stats())
             if m and m.group(2) == "balance_history":            # the Balance tile's chart
                 return self._call(lambda: app.get(m.group(1)).balance_history())
             if m and m.group(2) == "account_history":            # the Account portfolio tile's chart

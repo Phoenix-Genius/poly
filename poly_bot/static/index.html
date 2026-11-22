@@ -148,6 +148,7 @@
   .wl-stats > b { text-align: right; font-weight: 700; color: var(--text); white-space: nowrap; }
   .wl-stats > b.neg { color: var(--red); } .wl-stats > b.pos { color: var(--green); }
   .wl-stats small { font-weight: 400; color: var(--muted); font-size: 11px; }
+  .wl-stats > span.sub { font-size: 11px; padding-left: 22px; margin-top: -2px; }
   .wl-stats small.now { color: var(--amber); font-weight: 600; }
   .bi-side { color: #f97316; font-size: 12px; }
   .bi-side.up { color: #3b82f6; }   /* Up / long blue, Down / short orange: not green / red, which mean win / loss */
@@ -231,6 +232,16 @@
   .card-body .field[data-key="cond_time"], .card-body .field[data-key="cond_move"], .card-body .field[data-key="cond_price"] { grid-column-start: 1; }   /* conditions: one row each for Time, Move and Price */
   /* compact: 3+ settings a row; a long label wraps to a second line */
   .field label { display: block; font-weight: 600; font-size: 12px; line-height: 1.25; margin-bottom: 2px; cursor: help; }
+  /* conditions' on/off: a two-part Off | On toggle, as tall and wide as the boxes beside it */
+  .field label.switch { display: flex; margin: 0; cursor: pointer; user-select: none; font-weight: 600; font-size: 12.5px;
+    border: 1px solid var(--line); background: var(--input); border-radius: 4px; overflow: hidden; height: 26px; position: relative; }
+  .field label.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; }
+  .field label.switch span { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); transition: background .12s, color .12s; }
+  .field label.switch .sw-off { background: var(--line); color: var(--text); }
+  .field label.switch input:checked ~ .sw-off { background: transparent; color: var(--muted); }
+  .field label.switch input:checked ~ .sw-on { background: var(--green); color: #fff; }
+  :root.dark .field label.switch input:checked ~ .sw-on { color: #0f1115; }
+  .field label.switch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
   .field input, .field select { width: 100%; padding: 3px 6px; font-size: 13px; border: 1px solid var(--line); background: var(--input); }
   .field .help { font-size: 12px; color: var(--muted); margin-top: 3px; display: none; }
   .card-body .field:focus-within .help { position: absolute; z-index: 5; left: 0; top: 100%; width: max(240px, 100%); padding: 6px 8px;
@@ -377,6 +388,16 @@
   #allHistDlg tr.ah-pick:hover td { background: var(--hover, rgba(127,127,127,.08)); }
   .tile[data-chart] { cursor: pointer; } .tile[data-chart]:hover { outline: 1px solid var(--accent); }
   #chartDlg { width: min(1100px, 96vw); max-height: 94vh; }
+  .stat-rows > [data-stat] { cursor: pointer; } .stat-rows > [data-stat]:hover { color: var(--accent); text-decoration: underline dotted; }
+  #statDlg { width: min(1100px, 96vw); max-height: 94vh; }
+  #statDlg .ah-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .st-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .st-tabs button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  #stBody h4 { margin: 14px 0 4px; font-size: 13.5px; } #stBody p.note { font-size: 12px; margin: 2px 0 6px; }
+  #stBody table { width: 100%; } #stBody .scroll { max-height: 46vh; overflow: auto; }
+  #stBody td.bar { width: 34%; } #stBody td.bar i { display: block; height: 9px; border-radius: 3px; background: var(--accent); opacity: .75; }
+  #stBody td.bar i.neg { background: var(--red); } #stBody td.bar i.pos { background: var(--green); }
+  #stBody .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 18px; }
   #chartDlg .ah-head { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
   #chBody { position: relative; }
   #chBody svg.chart { width: 100%; height: auto; display: block; }
@@ -538,6 +559,9 @@
 <dialog id="chartDlg"><div class="ah-head"><h3 style="margin:0" id="chTitle"></h3><span class="spacer"></span>
   <form method="dialog" style="margin:0"><button class="btn">Close</button></form></div>
   <div id="chStats" class="rd-stats"></div><div id="chBody"></div><div id="chFlows" class="scroll"></div></dialog>
+<dialog id="statDlg"><div class="ah-head"><h3 style="margin:0" id="stTitle">📊 Statistics</h3><span class="spacer"></span>
+  <form method="dialog" style="margin:0"><button class="btn">Close</button></form></div>
+  <div class="st-tabs" id="stTabs"></div><div id="stBody"></div></dialog>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -701,6 +725,14 @@ function betInRounds(s) {
   const bets = (s.wins || 0) + (s.losses || 0) + (s.bet ? 1 : 0);
   const rounds = Math.max(bets, Math.floor(now / sec) - Math.floor(s.held_since / sec) + 1);
   return `${rounds}/${bets} <small>rounds</small> - ${Math.round(bets / rounds * 100)}%`;
+}
+function winPct(w, l, style = "") {   // " · 74%" wins out of all bets; "" with no bets
+  const n = (w || 0) + (l || 0);
+  return n ? ` <small class="muted"${style ? ` style="${style}"` : ""}>· ${Math.round((w || 0) / n * 100)}%</small>` : "";
+}
+function mmss(sec) {
+  sec = Math.max(0, Math.round(sec));
+  return sec < 60 ? `${sec}s` : sec < 3600 ? `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, "0")}s` : `${Math.floor(sec / 3600)}h ${String(Math.floor(sec % 3600 / 60)).padStart(2, "0")}m`;
 }
 function heldFor(since) {
   if (!since) return "";
@@ -1080,19 +1112,19 @@ function renderCompare() {
 
 // --- settings form, built from the schema, in groups like the hyperliquid bot ---
 const SIZING_ONLY = {base_profit_usd: "recover", recover_wins: "recover", start_usd: "multiply", multiplier: "multiply", bet_pct: "percent"};
-const ZERO_IS_OFF = ["budget_usd", "stop_profit_usd", "max_steps", "entry_window_sec", "target_steps", "cond_price_min", "cond_price_max", "cond_time_min_sec"];   // shown empty when 0
+const ZERO_IS_OFF = ["budget_usd", "stop_profit_usd", "idle_stop_hours", "max_steps", "entry_window_sec", "target_steps", "cond_price_min", "cond_price_max", "cond_time_min_sec"];   // shown empty when 0
 const SIDE_FIRST = ["alternate", "follow_last", "opposite_last", "flip_on_loss", "flip_on_win", "cheaper", "trend_follow"];
 const TREND_MODES = ["trend_random", "trend_follow"];
 const GROUPS = [
-  {title: "Market & money", icon: "💼", tone: "money", keys: ["bot_name", "network", "paper_balance_usd", "coin", "timeframe", "budget_usd", "stop_profit_usd"]},
+  {title: "Market & money", icon: "💼", tone: "money", keys: ["bot_name", "network", "paper_balance_usd", "coin", "timeframe", "budget_usd", "stop_profit_usd", "idle_stop_hours"]},
   {title: "Mode & side", icon: "🧭", tone: "dir", keys: ["entry_mode", "side_mode", "trend_window", "first_side",
-    "cond_time", "cond_time_sec", "cond_time_min_sec", "cond_move", "cond_move_usd", "cond_price", "cond_price_min", "cond_price_max", "cond_join"]},   // conditions: one row per condition
+    "cond_time", "cond_time_sec", "cond_time_min_sec", "cond_move", "cond_move_usd", "cond_price", "cond_price_min", "cond_price_max"]},   // conditions: one row per condition
   {title: "Bet size", icon: "🎯", tone: "target", keys: ["sizing", "bet_pct", "base_profit_usd", "start_usd", "target_steps", "recover_wins", "multiplier"]},
   {title: "Loss recovery", icon: "🔁", tone: "recover", keys: ["max_steps", "on_ladder_end"]},
   {title: "Entry", icon: "⚙️", tone: "adv", keys: ["min_price", "max_price", "entry_window_sec", "poll_interval_sec", "result_wait"]},
 ];
 const WIDE = [];             // settings that take 2 columns (none: Market & money fits 3 a row in 2 rows)
-const PLACEHOLDER = {bot_name: "empty = random animal", budget_usd: "whole balance", stop_profit_usd: "off", target_steps: "off", max_steps: "no limit",
+const PLACEHOLDER = {bot_name: "empty = random animal", budget_usd: "whole balance", stop_profit_usd: "off", idle_stop_hours: "off", target_steps: "off", max_steps: "no limit",
   entry_window_sec: "auto", cond_time_min_sec: "no limit", cond_price_min: "0.50", cond_price_max: "0.95"};
 const SPREAD_HELP = "Slide to set Min and Max price around 0.50 in one go: ±5¢ = 0.45–0.55, ±10¢ = 0.40–0.60. " +
   "You can still set Min and Max one by one; the slider then says custom.";
@@ -1113,9 +1145,12 @@ function pricesFromSpread() {
   $('#form [name="max_price"]').value = +(0.5 + c / 100).toFixed(4);
   spreadFromPrices();
 }
+// Time left / Move / Price in conditions mode: an on/off switch (on = "and": every condition that is on must be true)
+const ONOFF = ["cond_time", "cond_move", "cond_price"];
 function fieldHtml(f) {
   let input;
-  if (f.type === "select") input = `<select name="${f.key}">${f.options.map(o => `<option value="${o}">${o}</option>`).join("")}</select>`;
+  if (ONOFF.includes(f.key)) input = `<label class="switch" title="Off: this condition is not used. On: it must be true."><input type="checkbox" name="${f.key}" data-onoff><span class="sw-off">Off</span><span class="sw-on">On</span></label>`;
+  else if (f.type === "select") input = `<select name="${f.key}">${f.options.map(o => `<option value="${o}">${o}</option>`).join("")}</select>`;
   else if (f.type === "bool") input = `<input type="checkbox" name="${f.key}" style="width:auto">`;
   else input = `<input name="${f.key}" ${f.type === "text" ? "" : 'inputmode="decimal"'} autocomplete="off" placeholder="${PLACEHOLDER[f.key] || ""}">`;
   const spread = f.key !== "min_price" ? "" : `<div class="field wide" data-key="price_spread"><label title="${esc(SPREAD_HELP)}">Price ± (cents)</label>` +
@@ -1155,14 +1190,16 @@ function fillForm(settings) {
   for (const [k, v] of Object.entries(settings)) {
     const el = $(`#form [name="${k}"]`);
     if (!el) continue;
-    if (el.type === "checkbox") el.checked = !!v; else el.value = v === 0 && ZERO_IS_OFF.includes(k) ? "" : v;
+    if (el.dataset.onoff != null) el.checked = v !== "off";
+    else if (el.type === "checkbox") el.checked = !!v; else el.value = v === 0 && ZERO_IS_OFF.includes(k) ? "" : v;
   }
   spreadFromPrices();
   showFields();
 }
 function formValues() {
   const out = {};
-  for (const el of document.querySelectorAll("#form input[name], #form select[name]")) out[el.name] = el.type === "checkbox" ? el.checked : el.value;
+  for (const el of document.querySelectorAll("#form input[name], #form select[name]"))
+    out[el.name] = el.dataset.onoff != null ? (el.checked ? "and" : "off") : el.type === "checkbox" ? el.checked : el.value;
   return out;
 }
 // settings with a recommended value (from the real-history tests, 2026-11-14), shown under the box with a *
@@ -1295,6 +1332,11 @@ function schedulePreview() {
 function hlNums(t) {
   return t.replace(/(\d{1,2}:\d{2}(?:[AP]M)?(?:-\d{1,2}:\d{2}[AP]M)?|\$?\d+(?:,\d{3})*(?:\.\d+)?(?:h \d+m|m \d+s|s|%)?)/g, '<b class="hl">$1</b>');
 }
+// while waiting: rounds with no bet since the last bet, e.g. " · 4 rounds missed since the last bet"
+function missedHtml(n) {
+  if (n == null) return "";
+  return ` · <b>${n}</b> ${n === 1 ? "round" : "rounds"} missed since the last bet`;
+}
 function waitHtml(msg, round) {
   const m = esc(msg || "");
   if (!round?.title) return hlNums(m);
@@ -1305,28 +1347,18 @@ function waitHtml(msg, round) {
 function panel(id, title, sum, body) {
   return `<section class="panel ${folded.has(id) ? "folded" : ""}" id="${id}"><h2 data-fold="${id}">${title} <span class="sum">${sum}</span></h2><div class="body">${body}</div></section>`;
 }
-// conditions mode in words, e.g. "≤90s left AND move $10+ AND 0.75–0.95" (ORs in brackets after the ANDs)
+// conditions mode in words, e.g. "≤90s left AND move $10+ AND 0.75–0.95" (every condition that is on)
 function priceRange(lo, hi) {   // empty Price from = 0.50 (the favourite), empty Price to = 0.95
   return `${(lo > 0 ? lo : 0.5).toFixed(2)}–${(hi > 0 ? hi : 0.95).toFixed(2)}`;
 }
 function condText(v) {
   const what = {time: +v.cond_time_min_sec > 0 ? `${+v.cond_time_min_sec}–${+v.cond_time_sec}s left` : `≤${+v.cond_time_sec}s left`, move: `move $${+v.cond_move_usd}+`, price: priceRange(+v.cond_price_min, +v.cond_price_max)};
-  const on = ["time", "move", "price"].filter(c => v[`cond_${c}`] && v[`cond_${c}`] !== "off");
-  const ands = on.filter(c => v[`cond_${c}`] === "and").map(c => what[c]), ors = on.filter(c => v[`cond_${c}`] === "or").map(c => what[c]);
-  const or = ors.join(" OR ");
-  if (v.cond_join === "or" && ands.length && ors.length)        // ORs alone, or every AND together
-    return or + " OR " + (ands.length > 1 ? `(${ands.join(" AND ")})` : ands[0]);
-  return ands.join(" AND ") + (ors.length ? (ands.length ? " AND " + (ors.length > 1 ? `(${or})` : or) : or) : "") || "no condition";
+  return ["time", "move", "price"].filter(c => v[`cond_${c}`] && v[`cond_${c}`] !== "off").map(c => what[c]).join(" AND ") || "no condition";
 }
-// the same, compact for the Bet mode tile: "≤120s · $1+ · 0.50–0.95" (· = AND, "or" between OR conditions)
+// the same, compact for the Bet mode tile: "≤120s · $1+ · 0.50–0.95" (· = AND)
 function condShort(v) {
   const what = {time: +v.cond_time_min_sec > 0 ? `${+v.cond_time_min_sec}–${+v.cond_time_sec}s` : `≤${+v.cond_time_sec}s`, move: `$${+v.cond_move_usd}+`, price: priceRange(+v.cond_price_min, +v.cond_price_max)};
-  const on = ["time", "move", "price"].filter(c => v[`cond_${c}`] && v[`cond_${c}`] !== "off");
-  const ands = on.filter(c => v[`cond_${c}`] === "and").map(c => what[c]);
-  const ors = on.filter(c => v[`cond_${c}`] === "or").map(c => what[c]).join(" or ");
-  if (v.cond_join === "or" && ands.length && ors)                // ORs alone, or every AND together
-    return `${ors} or ${ands.length > 1 ? `(${ands.join(" · ")})` : ands[0]}`;
-  return [...ands, ...(ors ? [ors] : [])].join(" · ") || "no condition";
+  return ["time", "move", "price"].filter(c => v[`cond_${c}`] && v[`cond_${c}`] !== "off").map(c => what[c]).join(" · ") || "no condition";
 }
 // the Bet mode tile: which mode and its main setting, e.g. "Conditions ≤90s left AND 0.75–0.95", "Side · random"
 // the Bet mode tile's last line: how bets are sized, e.g. "recover over 2 wins · $2/win", "multiply ×2.2 from $3"
@@ -1340,9 +1372,9 @@ function modeRows(v, trend) {
     const label = {time: "⏱ Time", move: "📈 Move", price: "💲 Price"};
     for (const c of ["time", "move", "price"]) {
       const op = v[`cond_${c}`];
-      if (op && op !== "off") row(label[c], `${esc(what[c])} <small>${op.toUpperCase()}</small>`, condText(v));
+      if (op && op !== "off") row(label[c], esc(what[c]), condText(v));
     }
-    row("🎲 Side", side);
+    // no Side row: Conditions mode doesn't use the Side mode setting (it bets the side the conditions allow)
   } else {
     row("🎲 Side", side);
     if (TREND_MODES.includes(v.side_mode)) row("📊 Trend", trend?.up != null
@@ -1397,11 +1429,14 @@ function render() {
     </div>
     <div class="tiles">
       <div class="tile money-tile" style="--tone:var(--accent)"><div class="mt-top"><div class="mt-part" data-chart="budget"><div class="k" title="Click: the chart over time · ${budgetOf(s) > 0 ? "This bot's own money: Budget + profit since Reset, with the open bet at what it's worth now" : "The account's cash plus this bot's open bet at what it's worth now"}">💰 ${budgetOf(s) > 0 ? "Budget balance" : "Balance"}${s.unclaimed ? " · " + money(s.unclaimed) + " to claim" : ""}</div><div class="v num">${money(s.balance)}</div>${!(budgetOf(s) > 0) && s.bet && s.wallet != null ? `<div class="muted" style="font-size:11px">cash ${money(s.wallet)} · in bet ${money(s.balance - s.wallet)}</div>` : ""}${budgetOf(s) > 0 && s.wallet != null && s.wallet + 0.005 < s.balance ? `<div class="neg" style="font-size:11px">the account has only ${money(s.wallet)}</div>` : ""}</div>${budgetOf(s) > 0 ? `<div class="mt-part mt-right" ${s.network === "live" ? 'data-chart="account"' : ""}><div class="k" title="${s.network === "live" ? "Click: the chart over time · " : ""}The whole Polymarket account, like Polymarket's Portfolio: cash plus what the open bets (of every bot on it) and unclaimed wins are worth now">🏦 ${s.network === "live" ? "Account portfolio" : "Paper portfolio"}</div><div class="v num">${s.portfolio ? money(s.portfolio.total) : s.wallet == null ? "–" : money(s.wallet)}</div>${s.portfolio ? `<div class="muted" style="font-size:11px">cash ${money(s.portfolio.cash)}${s.portfolio.positions > 0.005 ? ` · in bets ${money(s.portfolio.positions)}` : ""}</div>` : ""}</div>` : ""}</div><div class="wl-stats"><span>📊 Profit since Reset</span><b class="${tone(s.pnl)}">${money(s.pnl, true)}</b><span>🎯 Until earn${s.settings.stop_profit_usd > 0 ? " " + money(s.settings.stop_profit_usd) : ""}</span><b>${!(s.settings.stop_profit_usd > 0) ? '<small>off</small>' : s.until_earn_left > 0 ? money(s.until_earn_left) + ' <small>to go</small>' : '<span class="pos">✅ reached</span>'}</b></div><div class="mt-step"><div class="k">🪜 ${stepLabel}${s.streak_lost ? " · lost " + money(s.streak_lost) : ""}${s.wins_left > 1 || (s.wins_left && s.settings.recover_wins > 1) ? ` · ${s.wins_left} win${s.wins_left > 1 ? "s" : ""} to clear` : ""}</div><div class="steps">${stepBar}</div></div></div>
-      <div class="tile wide"><div class="k" title="Every bet in History; the small line counts since the last Reset">✅ Wins / ❌ Losses</div><div class="v num">${s.all_wins ?? s.wins} / ${s.all_losses ?? s.losses}</div>${s.all_wins != null && (s.all_wins !== s.wins || s.all_losses !== s.losses) ? `<div class="muted" style="font-size:11px">since Reset ${s.wins} / ${s.losses}</div>` : ""}<div class="wl-stats" title="Held: how long since the bot was first started after the last Reset. Ladder ends: how often since then a bet couldn't be paid, so the streak's loss was taken (When the ladder ends: reset) or the bot stopped. Longest ladder: the most bets in one recovery cycle (first loss until the win that clears the debt, History's *N) the bot came through since Reset; a cycle a ladder end cut off doesn't count">
-        <span>⏱ Held</span><b>${s.held_since ? heldFor(s.held_since) : "–"}</b>
-        <span title="Rounds since the bot was first started after the last Reset / bets it placed in them (open bet included)">🎲 Bet in</span><b>${betInRounds(s)}</b>
-        <span>💥 Ladder ends</span><b class="${s.ladder_ends ? "neg" : "pos"}">${s.ladder_ends || 0}</b>
-        <span>🪜 Longest ladder</span><b>${s.longest || 0} <small>bets</small>${s.cycle_bets ? ` <small class="now">now ${s.cycle_bets}</small>` : ""}</b></div></div>
+      <div class="tile wide"><div class="k">📊 Statistics <small class="muted" style="font-weight:400">· click a row for details</small></div><div class="wl-stats stat-rows" style="border-top:0;padding-top:0" title="Wins / Losses: every bet in History, with the share won; the small line counts since the last Reset. Held: how long since the bot was first started after the last Reset. Ladder ends: how often since then a bet couldn't be paid, so the streak's loss was taken (When the ladder ends: reset) or the bot stopped. Longest ladder: the most bets in one recovery cycle (first loss until the win that clears the debt, History's *N) the bot came through since Reset; a cycle a ladder end cut off doesn't count">
+        <span data-stat="wl">✅ Wins / ❌ Losses</span><b data-stat="wl">${s.all_wins ?? s.wins} / ${s.all_losses ?? s.losses}${winPct(s.all_wins ?? s.wins, s.all_losses ?? s.losses)}</b>
+        ${s.all_wins != null && (s.all_wins !== s.wins || s.all_losses !== s.losses) ? `<span class="sub" data-stat="wl">since Reset</span><b data-stat="wl"><small>${s.wins} / ${s.losses}${winPct(s.wins, s.losses).replace(/<\/?small[^>]*>/g, "")}</small></b>` : ""}
+        <span data-stat="held">⏱ Held</span><b data-stat="held">${s.held_since ? heldFor(s.held_since) : "–"}</b>
+        <span data-stat="betin" title="Rounds since the bot was first started after the last Reset / bets it placed in them (open bet included)">🎲 Bet in</span><b data-stat="betin">${betInRounds(s)}</b>
+        <span title="Average time into the round when the bot bought, over its bets since Reset (open bet included); the small text is the average time left (History's Left)" data-stat="entry">⏳ Avg entry</span><b data-stat="entry">${s.avg_entry ? `${mmss(s.avg_entry.in)} <small>in · ${mmss(s.avg_entry.left)} left</small>` : "–"}</b>
+        <span data-stat="ends">💥 Ladder ends</span><b data-stat="ends" class="${s.ladder_ends ? "neg" : "pos"}">${s.ladder_ends || 0}</b>
+        <span data-stat="ladder">🪜 Longest ladder</span><b data-stat="ladder">${s.longest || 0} <small>bets</small>${s.cycle_bets ? ` <small class="now">now ${s.cycle_bets}</small>` : ""}</b></div></div>
       <div class="tile wide blur-tile ${modeShown ? "shown" : ""}" id="modeTile" style="--tone:var(--accent)" title="Hover (or tap) to show the bet mode"><div class="k">🧭 Bet mode</div><div class="v">${s.settings.entry_mode === "conditions" ? "Conditions" : "Side"}</div>${modeRows(s.settings, s.trend)}</div>
     </div>
     ${s.network === "live" ? keysPanel(s) : ""}
@@ -1483,7 +1518,7 @@ function coinVsBeat(coin, now, beat) {
 }
 function betPanel(s) {
   const b = s.bet;
-  if (!b) return panel("betPanel", "Current bet", "none", `<p class="muted waitmsg" style="margin:0">${s.running ? waitHtml(s.message, s.round) : "No open bet."}</p>`);
+  if (!b) return panel("betPanel", "Current bet", "none", `<p class="muted waitmsg" style="margin:0">${s.running ? waitHtml(s.message, s.round) + missedHtml(s.missed_now) : "No open bet."}</p>`);
   const ended = b.ends_in <= 0, mid = b.mid;
   const upChance = mid == null ? null : (b.side === "up" ? mid : 1 - mid);
   return panel("betPanel", "Current bet", `${sideArrow(b.side)} · step ${b.step} · ${ended ? "waiting for result" : "ends in " + secs(b.ends_in)}`, `
@@ -1759,27 +1794,31 @@ function moveDiffTd(t, d) {
 // leftover there since v1.4.11; a loss in between spreads the debt over N wins again). Counting wins, not replaying
 // the money, so trades made under older rules still read right. rows: oldest first; closes(t): a Reset / ladder
 // end closes a cycle. Recover over 1: no bars or "*N", just a win at step 2+ in bold (see stepTd).
+// Recover over N follows the Settings log rows ("Recover over (wins) 2 → 1"): each bet uses the N it was placed
+// under, so bets from before a change keep their old cycle bars (the first change's old value before it).
+const RECOVER_RE = /Recover over \(wins\) (\d+) → (\d+)/;
 function cycleMarks(rows, won, closes = () => false, settings = {}) {
-  const n = Math.max(1, +(settings || {}).recover_wins || 1), marks = new Map();
+  const changes = rows.filter(t => t.event && t.kind === "settings" && RECOVER_RE.test(t.text || ""));
+  let n = Math.max(1, +(changes.length ? RECOVER_RE.exec(changes[0].text)[1] : (settings || {}).recover_wins) || 1);
+  const marks = new Map();
   let open = false, left = 0, bets = 0, wins = 0, cyc = 0;
   for (const t of rows) {
     if (closes(t)) { open = false; continue; }
-    if (t.event) continue;
+    if (t.event) { const m = t.kind === "settings" && RECOVER_RE.exec(t.text || ""); if (m) n = Math.max(1, +m[2]); continue; }
     if (!won(t)) {
       if (!open) { open = true; cyc++; bets = wins = 0; }
       left = 0; bets++;
-      marks.set(t, {won: false, end: false, cyc});
+      marks.set(t, {won: false, end: false, cyc, plain: n === 1});
       continue;
     }
     if (!open) continue;                           // a win with nothing owed: no cycle
     bets++; wins++;
     const l = left || n, end = l <= 1;
     left = end ? 0 : l - 1;
-    marks.set(t, {won: true, end, bets, wins, cyc});
+    marks.set(t, {won: true, end, bets, wins, cyc, plain: n === 1});
     if (end) open = false;
   }
   if (open) for (const m of marks.values()) if (m.cyc === cyc) m.open = true;   // the newest cycle, still owed
-  if (n === 1) for (const m of marks.values()) m.plain = true;
   return marks;
 }
 // the Step cell (Recover over 2+ wins; over 1: only a win at step 2+, bold): a win inside a cycle shows its step; the win that ends a cycle of several wins shows "*14" (the
@@ -2020,9 +2059,12 @@ function ahRender() {
   const rows = ahRows();
   const marks = new Map(), byBot = {};
   for (const t of rows) (byBot[t.bot] ||= []).push(t);
-  for (const list of Object.values(byBot))
-    for (const [t, m] of cycleMarks([...list].sort((a, b) => (a.time > b.time) - (a.time < b.time)), t => t.result && t.result === t.side,
-                                    undefined, d.bots.find(b => b.id === list[0].bot)?.settings)) marks.set(t, m);
+  for (const list of Object.values(byBot)) {      // like the bot's own History: its Settings / Reset / ladder end rows count
+    const bot = d.bots.find(b => b.id === list[0].bot), evs = (bot?.step_events || []).map(e => ({...e, event: true}));
+    const seq = [...list, ...evs].sort((a, b) => (a.time > b.time) - (a.time < b.time) || (a.event ? 1 : 0) - (b.event ? 1 : 0));
+    for (const [t, m] of cycleMarks(seq, t => t.result && t.result === t.side,
+                                    t => t.event && ["reset", "paper_reset", "ladder_end"].includes(t.kind), bot?.settings)) marks.set(t, m);
+  }
   $("#ahNote").textContent = `${rows.length} bets shown` + (d.bet_count > d.bets.length ? ` (the newest ${d.bets.length} of ${d.bet_count})` : "") + ". Times JST.";
   $("#ahBets").innerHTML = `<table><tr><th class="l">Paid out</th><th class="l">Bet at</th><th class="l">Bot</th><th class="l">Round</th><th class="l">Bet</th><th>Price</th><th>Shares</th><th>Cost</th><th>Fee</th><th class="l">Result</th><th>Payout</th><th>Step</th><th>Net</th><th>Bot total</th></tr>
     ${rows.map(t => { const won = t.result && t.result === t.side;
@@ -2233,6 +2275,91 @@ async function openChart(kind) {
   } catch (e) { $("#chBody").innerHTML = `<p class="neg">${esc(e.message)}</p>`; }
 }
 $("#page").addEventListener("click", e => { const t = e.target.closest("[data-chart]"); if (t) openChart(t.dataset.chart); });
+$("#page").addEventListener("click", e => { const t = e.target.closest(".stat-rows [data-stat]"); if (t) openStats(t.dataset.stat); });
+$("#stTabs").addEventListener("click", e => { const t = e.target.closest("button[data-tab]"); if (t) { statTab = t.dataset.tab; renderStats(); } });
+
+// --- the Statistics tile's details: a tab per row, from /api/bots/<id>/stats (the bot's whole History) -------------
+let statData = null, statTab = "wl";
+const STAT_TABS = {wl: "✅ Wins / Losses", held: "⏱ Held", betin: "🎲 Bet in", entry: "⏳ Entry time", ends: "💥 Ladder ends", ladder: "🪜 Ladders"};
+async function openStats(tab) {
+  statTab = tab || "wl"; statData = null;
+  $("#stTitle").textContent = `📊 Statistics · ${status?.name || current}`;
+  $("#stBody").innerHTML = `<p class="muted">Loading…</p>`; renderStatTabs();
+  if (!$("#statDlg").open) $("#statDlg").showModal();
+  try { statData = await api(`/api/bots/${current}/stats`); renderStats(); }
+  catch (e) { $("#stBody").innerHTML = `<p class="neg">${esc(e.message)}</p>`; }
+}
+function renderStatTabs() {
+  $("#stTabs").innerHTML = Object.entries(STAT_TABS).map(([k, v]) => `<button class="btn ${k === statTab ? "on" : ""}" data-tab="${k}">${v}</button>`).join("");
+}
+const stBox = (k, v, cls = "", t = "") => `<div title="${esc(t)}"><small>${k}</small><b class="${cls}">${v}</b></div>`;
+const stPct = (a, n) => n ? `${(a / n * 100).toFixed(1)}%` : "–";
+const stWhen = s => s ? esc(String(s).slice(5, 16)) : "–";          // "11-22 15:15" (JST)
+const stNo = (a, b) => b != null && b !== a ? `#${a}–#${b}` : `#${a}`;
+// a count table with a bar per row: [{len, count}] -> "N in a row: count"
+function stDist(rows, label, unit = "") {
+  if (!rows?.length) return `<p class="muted">None yet.</p>`;
+  const max = Math.max(...rows.map(r => r.count)), total = rows.reduce((a, r) => a + r.count, 0);
+  return `<div class="scroll"><table><tr><th class="l">${label}</th><th>Times</th><th>Share</th><th class="l"></th></tr>${rows.map(r =>
+    `<tr><td class="l num">${r.len}${unit}</td><td class="num">${r.count}</td><td class="num">${stPct(r.count, total)}</td><td class="bar"><i style="width:${(r.count / max * 100).toFixed(1)}%"></i></td></tr>`).join("")}</table></div>`;
+}
+// a grouped table: [{key, bets, wins, win_pct, avg_price, edge, net, staked}]
+function stGroup(rows, label, fmtKey = k => esc(k)) {
+  if (!rows?.length) return `<p class="muted">No bets yet.</p>`;
+  const max = Math.max(...rows.map(r => Math.abs(r.net))) || 1;
+  return `<div class="scroll"><table><tr><th class="l">${label}</th><th>Bets</th><th>Wins</th><th>Win %</th><th title="Average price paid per share">Avg price</th><th title="Win % minus the average price: above 0 the bets won more often than their price said">Edge</th><th>Staked</th><th>Net</th><th class="l"></th></tr>${rows.map(r =>
+    `<tr><td class="l num">${fmtKey(r.key)}</td><td class="num">${r.bets}</td><td class="num">${r.wins}</td><td class="num">${r.win_pct}%</td><td class="num">${r.avg_price.toFixed(2)}</td><td class="num ${tone(r.edge)}">${r.edge > 0 ? "+" : ""}${r.edge}</td><td class="num">${money(r.staked)}</td><td class="num ${tone(r.net)}">${money(r.net, true)}</td><td class="bar"><i class="${r.net < 0 ? "neg" : "pos"}" style="width:${(Math.abs(r.net) / max * 100).toFixed(1)}%"></i></td></tr>`).join("")}</table></div>`;
+}
+function stCycles(rows) {
+  if (!rows?.length) return `<p class="muted">None yet.</p>`;
+  return `<div class="scroll"><table><tr><th class="l">Bets (History #)</th><th>Bets</th><th>Losses</th><th>Wins</th><th>Top step</th><th>Biggest bet</th><th>Staked</th><th>Net</th><th class="l">Start → end (JST)</th></tr>${rows.map(c =>
+    `<tr><td class="l num">${stNo(c.from, c.to)}</td><td class="num"><b>${c.bets}</b></td><td class="num">${c.losses}</td><td class="num">${c.wins}</td><td class="num">${c.top_step}</td><td class="num">${money(c.max_cost)}</td><td class="num">${money(c.staked)}</td><td class="num ${tone(c.net)}">${money(c.net, true)}</td><td class="l num">${stWhen(c.start)} → ${stWhen(c.end)}</td></tr>`).join("")}</table></div>`;
+}
+function renderStats() {
+  renderStatTabs();
+  const d = statData; if (!d) return;
+  const w = d.wl, out = [];
+  if (statTab === "wl") {
+    const n = w.since.bets, l = n - w.since.wins;
+    out.push(`<div class="rd-stats">${[stBox("Bets since Reset", n), stBox("Wins", w.since.wins, "pos"), stBox("Losses", l, "neg"), stBox("Win %", stPct(w.since.wins, n)),
+      stBox("Staked", money(w.staked)), stBox("Net", money(w.net, true), tone(w.net)), stBox("All History", `${w.all.wins} / ${w.all.bets - w.all.wins} · ${stPct(w.all.wins, w.all.bets)}`, "", "Every bet in History, Resets or not")].join("")}</div>`);
+    out.push(`<div class="cols"><div><h4>❌ Losses in a row</h4><p class="note muted">${w.loss_best ? `Longest: <b>${w.loss_best.len}</b> in a row, bets ${stNo(w.loss_best.from, w.loss_best.to)} (${stWhen(w.loss_best.start)} → ${stWhen(w.loss_best.end)}), net <span class="${tone(w.loss_best.net)}">${money(w.loss_best.net, true)}</span>` : "No losses yet."}</p>${stDist(w.loss_runs, "In a row")}</div>`
+      + `<div><h4>✅ Wins in a row</h4><p class="note muted">${w.win_best ? `Longest: <b>${w.win_best.len}</b> in a row, bets ${stNo(w.win_best.from, w.win_best.to)} (${stWhen(w.win_best.start)} → ${stWhen(w.win_best.end)})` : "No wins yet."}</p>${stDist(w.win_runs, "In a row")}</div></div>`);
+    out.push(`<h4>By side</h4>${stGroup(w.by_side, "Side", k => sideArrow(k) + " " + esc(String(k).toUpperCase()))}`);
+    out.push(`<h4>By price paid</h4><p class="note muted">0.65 = paid 0.65–0.69 per share. Edge above 0 means those bets won more often than their price said.</p>${stGroup(w.by_price, "Price", k => `${(+k).toFixed(2)}–${(+k + 0.04).toFixed(2)}`)}`);
+    out.push(`<h4>By step</h4>${stGroup(w.by_step, "Step")}`);
+    out.push(`<h4>By hour (JST, when bought)</h4>${stGroup(w.by_hour, "Hour", k => `${String(k).padStart(2, "0")}:00`)}`);
+  } else if (statTab === "held") {
+    const h = d.held;
+    out.push(`<div class="rd-stats">${[stBox("Held since (JST)", h.since ? esc(fmtWhen(h.since)) : "–"), stBox("Held for", h.secs != null ? heldFor(h.since) : "–"),
+      stBox("First bet", stWhen(h.first)), stBox("Last bet", stWhen(h.last)), stBox("Days with bets", h.by_day.length)].join("")}</div>`);
+    out.push(`<h4>By day (JST)</h4>${stGroup(h.by_day, "Day")}`);
+    out.push(`<h4>Resets</h4>${h.resets.length ? `<div class="scroll"><table><tr><th class="l">When (JST)</th><th class="l">What</th></tr>${[...h.resets].reverse().map(r => `<tr><td class="l num">${stWhen(r.time)}</td><td class="l">${esc(r.text)}</td></tr>`).join("")}</table></div>` : `<p class="muted">No Reset logged.</p>`}`);
+  } else if (statTab === "betin") {
+    const b = d.bet_in;
+    out.push(`<div class="rd-stats">${[stBox("Rounds since Reset", b.rounds ?? "–"), stBox("Bets", b.bets), stBox("Bet in", b.rounds ? stPct(b.bets, b.rounds) : "–"),
+      stBox("Rounds missed between bets", b.missed), stBox("Longest gap", b.longest_gap ? `${b.longest_gap.len} rounds` : "–", "", b.longest_gap ? `before bet #${b.longest_gap.before} (${b.longest_gap.at})` : "")].join("")}</div>`);
+    out.push(`<h4>Rounds skipped between two bets</h4><p class="note muted">0 = the next round right away. ${b.longest_gap ? `Longest: ${b.longest_gap.len} rounds before bet #${b.longest_gap.before} (${stWhen(b.longest_gap.at)}).` : ""}</p>${stDist(b.gaps, "Rounds skipped")}`);
+  } else if (statTab === "entry") {
+    const e = d.entry, b = e.bucket;
+    out.push(`<div class="rd-stats">${[stBox("Bets timed", e.bets), stBox("Avg time left", e.avg_left != null ? mmss(e.avg_left) : "–"), stBox("Avg time in", e.avg_left != null ? mmss(e.round_len - e.avg_left) : "–"),
+      stBox("Earliest", e.earliest ? `${mmss(e.earliest.left)} left` : "–", "", e.earliest ? `bet #${e.earliest.no}, ${e.earliest.at}` : ""), stBox("Latest", e.latest ? `${mmss(e.latest.left)} left` : "–", "", e.latest ? `bet #${e.latest.no}, ${e.latest.at}` : "")].join("")}</div>`);
+    out.push(`<h4>By time left when bought</h4><p class="note muted">Does buying earlier or later win more?</p>${stGroup([...e.by_left].reverse(), "Time left", k => `${mmss(+k)}–${mmss(+k + b - 1)}`)}`);
+  } else if (statTab === "ends") {
+    const en = d.ends;
+    out.push(`<div class="rd-stats">${[stBox("Ladder ends since Reset", en.count, en.count ? "neg" : "pos"), stBox("Lost in them", money(en.lost, true), tone(en.lost))].join("")}</div>`);
+    out.push(en.list.length ? `<div class="scroll"><table><tr><th class="l">When (JST)</th><th class="l">Bets (History #)</th><th>Bets</th><th>Top step</th><th>Net</th><th class="l">What happened</th></tr>${[...en.list].reverse().map(x =>
+      `<tr><td class="l num">${stWhen(x.time)}</td><td class="l num">${x.cycle ? stNo(x.cycle.from, x.cycle.to) : "–"}</td><td class="num">${x.cycle?.bets ?? "–"}</td><td class="num">${x.cycle?.top_step ?? "–"}</td><td class="num ${tone(x.cycle?.net)}">${x.cycle ? money(x.cycle.net, true) : "–"}</td><td class="l" style="white-space:normal">${esc(x.text)}</td></tr>`).join("")}</table></div>`
+      : `<p class="muted">No ladder end since Reset: every losing streak was paid back.</p>`);
+  } else if (statTab === "ladder") {
+    const L = d.ladder;
+    out.push(`<p class="note muted">A ladder (recovery cycle) starts with a loss and ends with the win that pays back the streak${L.recover_wins > 1 ? ` (Recover over ${L.recover_wins} wins: the ${L.recover_wins}th win in a row)` : ""}. Like History's *N.</p>`);
+    out.push(`<div class="rd-stats">${[stBox("Ladders paid back", L.cycles), stBox("Avg bets", L.avg_bets ?? "–"), stBox("Longest", L.top[0] ? `${L.top[0].bets} bets` : "–", "", L.top[0] ? `bets #${L.top[0].from}–#${L.top[0].to}` : ""),
+      stBox("Deepest step", L.deepest_step ?? "–"), stBox("Biggest bet", money(L.biggest_bet)), stBox("Open now", L.open ? `${L.open.bets} bets` : "none", L.open ? "neg" : "", L.open ? `bets #${L.open.from}–#${L.open.to}, ${money(L.open.net, true)} so far` : "")].join("")}</div>`);
+    out.push(`<div class="cols"><div><h4>Ladders by length</h4>${stDist(L.lens, "Bets", " bets")}</div><div><h4>🏆 Top 10 longest</h4>${stCycles(L.top)}</div></div>`);
+  }
+  $("#stBody").innerHTML = out.join("");
+}
 
 (async () => {
   if (HOSTED) {

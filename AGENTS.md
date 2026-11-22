@@ -7,6 +7,10 @@ This file is for any AI coding agent working in this repo (Claude Code, GitHub C
 [CHANGELOG.md](CHANGELOG.md). CHANGELOG.md is the history (every change: what, why, how, tests); AGENTS.md is the
 lasting context (rules, code map, the owner's preferences and open questions).
 
+**Before any trading advice:** read [LEARNINGS.md](LEARNINGS.md): what the owner's bets have shown so far, the
+strategies already tried (and why they failed), and the current recommendations. After reviewing bets again,
+update it (re-run `tools/review_bets.py`, add a dated entry to its Review log, fix the conclusions).
+
 ## Required on every change and every commit
 
 These rules come from the owner (the same as in their `../hyperliquid` project). Follow them without being asked.

@@ -4,6 +4,104 @@ Every change, newest first. See AGENTS.md for the rules (what / why / how / test
 
 ## [Unreleased]
 
+## [1.4.31] - 2026-11-23
+
+### 🔘 Conditions are on/off switches, all AND
+- **What:** in the settings form, Time left, Move and Price are now an **Off | On toggle** (as tall and wide as the
+  boxes beside it, the active side coloured: On green) instead of off / and / or
+  boxes, and the **ANDs _ ORs** box is gone: every condition that is on must be true. The Bet mode card no longer
+  shows an "AND" tag after each condition.
+- **Why:** the owner asked for it: all conditions are AND, so OR only made the form harder.
+- **How:** `COND_OPS` in `config.py` is now `["off", "and"]` (the saved values stay "off" / "and", so the engine
+  and old files don't change); `cond_join` removed from the settings; `upgrade()` turns an old "or" into "and"
+  and drops `cond_join` (no bot or preset used OR). Page: `ONOFF` fields drawn as `label.switch` Off | On toggles (a hidden checkbox) in
+  `fieldHtml()`, read as "and"/"off" in `formValues()` and set in `fillForm()`; `condText()` / `condShort()`
+  AND only. README updated.
+- **Tests:** OR tests removed; new `test_or_became_and`; all unit tests pass; `node --check`.
+
+### 📚 LEARNINGS.md and the bet review script
+- **What:** new `LEARNINGS.md`: the owner's trading memory (every strategy tried, in order, with results;
+  conclusions; recommendations; open questions; a dated review log). New `tools/review_bets.py` prints every
+  table it uses (by price, BTC move toward our side, time left, step, side, live costs, the rules tried, counted
+  once per round). AGENTS.md now says to read LEARNINGS.md before any trading advice and to update it after a review.
+- **Why:** the owner wants all bets reviewed and the lessons kept in a file, so a new AI agent knows the road
+  already taken.
+- **How:** `review_bets.py` reads each bot's trades CSV (`with_gaps` for time left) and events; edge = win % −
+  average price; ROI = flat $1 after fees.
+- **Tests:** script run on the owner's 31,516 bets.
+
+### 💤 Stop if no bet for (hours)
+- **What:** new setting **Stop if no bet for (hours)** under Market & money, default **24**: a running bot that
+  has placed no bet for that long (since its last bet, or since Start was pressed) stops by itself with
+  "No bet for 41h 30m (Stop if no bet for 24 h): stopped by itself. Press Start to try again." Empty / 0 = off.
+- **Why:** the owner's broke or never-triggering bots (TT 120, TT 150 with $0) kept "waiting with no hope".
+- **How:** `idle_stop_hours` in `config.py`; `Bot.active_at` (kept in the state file; set by each bet placed and by
+  pressing Start, not by an app restart, so restarts don't put the count back; a state from before it takes the
+  newest History bet's time); `Bot._idle_stop()` checked in `tick()` before entering, halt kind "idle";
+  `Controller.start(resumed=True)` from `resume()`. Form field in `static/index.html`.
+- **Tests:** new `test_idle_stop` in `tests/test_engine.py`; all unit tests pass.
+
+### 🪜 History's Step bars follow Recover over as it was
+- **What:** History's Step column (cycle bars and `*N`) uses the Recover over N that each bet was placed under,
+  not the bot's current setting, so bets from before a change from Recover over 2 to 1 (or to multiply) keep
+  their colored recovery-cycle bars.
+- **Why:** the owner changed Lynx from recover over 2 to multiply and lost the old bets' cycle colors.
+- **How:** `cycleMarks()` in `static/index.html` reads the Settings log rows ("Recover over (wins) 2 → 1"):
+  before the first change it uses that change's old value, after each change the new one; `plain` is now per bet.
+  Same rule as `stats.py`. The all-bots History does the same: `all_history()` sends each bot's `step_events`
+  (Recover over changes, Resets, ladder ends) and its Step column now also closes a cycle at a Reset or ladder end,
+  like the bot's own History. The Hyperliquid app doesn't log settings changes, so it can't follow them.
+- **Tests:** checked on Lynx's History in node (bets #660-#678 get bars, #679 on plain; the all-bots History gives
+  the same marks for all 685 bets); `node --check`.
+
+### 📊 Statistics details: click a row
+- **What:** every row of the bot page's Statistics tile opens a details window with a tab per row:
+  **Wins / Losses** (losses and wins in a row: how many 2, 3, 4… streaks and the longest with its History #s; by
+  side, price paid, step and hour, with win %, edge and net), **Held** (bets per day, Resets), **Bet in** (rounds
+  skipped between bets, longest gap), **Entry time** (results by time left when bought, earliest / latest),
+  **Ladder ends** (each one with its bets, top step and loss) and **Ladders** (recovery cycles by length, top 10
+  longest with History #s, step, biggest bet, staked and net, the one open now).
+- **Why:** the owner wants the tile's numbers in detail, e.g. which bets made the longest ladder and how many 2-,
+  3-… step ladders there were.
+- **How:** new `poly_bot/stats.py` (`stats_detail()`, from the whole History and events since Reset; cycles like
+  `Ladder.longest`, with Recover over N taken from the Settings events at each bet's time); `GET
+  /api/bots/<id>/stats` in `web.py`; `openStats()` / `renderStats()` and `#statDlg` in `static/index.html`.
+- **Tests:** new `tests/test_stats.py`; longest ladder and ladder ends checked against six real bots' tiles.
+
+### ⏭️ Rounds missed while waiting
+- **What:** while the bot waits for a bet, the Current bet line ends with `· 4 rounds missed since the last bet`
+  (rounds that got no bet since the last bet's round, not counting the round now, like History's missed count).
+  In Conditions mode the Bet mode card no longer shows a Side row: that mode doesn't use the Side mode setting.
+- **Why:** the owner wants to see how long the conditions have not been met.
+- **How:** `missed_now()` in `web.py` (round now from `live["round"]` vs the last History row's round, same
+  timeframe only); `status()` sends it as `missed_now`; `missedHtml()` in `static/index.html`. Side row dropped
+  from `modeRows()` for conditions mode.
+- **Tests:** unit tests pass; `missed_now()` checked by hand; page script checked with `node --check`.
+
+### ⏳ Avg entry: when in the round the bot buys
+- **What:** the Wins / Losses tile has a new row under Bet in: **⏳ Avg entry** `1m 05s in · 3m 55s left`, the
+  average time into the round when the bot bought (and the average time left, like History's Left).
+- **Why:** the owner wants to see when the bot usually enters a round.
+- **How:** `avg_entry()` in `web.py` averages the History rows placed since `held_since` (round start from the
+  slug, `bet_left` from `with_gaps`), plus the open bet (`placed - start`); `status()` sends it as `avg_entry`
+  (`{in, left, n}` or null). Page: `mmss()` and the new row in `static/index.html`. Bets on rounds whose slug
+  has no start time (daily) are left out; "–" when there are none.
+- **Tests:** the 180 unit tests pass; `avg_entry()` checked by hand; page script checked with `node --check`.
+
+### 📊 Win percentage on the Wins / Losses tile
+- **What:** the Wins / Losses tile shows the win share after the counts: `157 / 56 · 74%`, and the
+  since Reset line too: `since Reset 145 / 50 · 74%`.
+- **Why:** the owner wants to see the wins / losses percentage at a glance.
+- **How:** `winPct()` in `static/index.html` (wins ÷ (wins + losses), rounded; nothing with no bets). Page only.
+- **Tests:** page script checked with `node --check`.
+
+### 📊 The Wins / Losses tile is now "Statistics"
+- **What:** the tile is renamed **📊 Statistics**. Wins / Losses is no longer the big number; it is the first row
+  of the list (`157 / 56 · 74%`), with a small `since Reset 145 / 50 · 74%` row under it when they differ.
+- **Why:** the owner asked for it.
+- **How:** tile markup in `static/index.html`; new `.wl-stats > span.sub` style for the since Reset row.
+- **Tests:** page script checked with `node --check`.
+
 ## [1.4.30] - 2026-11-20
 
 ### 🎲 Bet in: how many rounds the bot bet

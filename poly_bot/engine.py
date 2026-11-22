@@ -60,6 +60,7 @@ class Bot:
         self.done_round = ""           # the round already bet on (one bet per round)
         self.halted = ""               # why the bot stopped by itself: "ladder" (needs Reset), "target", "after_win"
         self.stop_after_win = False    # Stop after a win: stop at the next win that leaves nothing owed
+        self.active_at = 0.0           # the last bet placed or Start pressed (unix): "Stop if no bet for" counts from it
         self.halt_message = ""
         self.phase, self.message = "idle", ""
         self.live: dict = {}           # the open bet's live price, for the page
@@ -79,8 +80,9 @@ class Bot:
         except Exception as e:  # noqa: BLE001 - the side falls back to a fair coin / the First side
             self.log.warning("Trend unknown: %s", e)
             return None
-        self.trend_now = {"up": None if up is None else round(up, 4), "rounds": n}
-        if up is not None:
+        now = {"up": None if up is None else round(up, 4), "rounds": n}
+        changed, self.trend_now = now != self.trend_now, now
+        if up is not None and changed:         # once per new round counted, not every check
             self.log.info("Trend %s: Up won %.1f%% of %d rounds", self.cfg.trend_window, up * 100, n)
         return up
 
@@ -109,6 +111,7 @@ class Bot:
         self.halted = d.get("halted", "")
         self.halt_message = d.get("halt_message", "")
         self.stop_after_win = bool(d.get("stop_after_win"))
+        self.active_at = float(d.get("active_at") or 0.0) or self._last_bet_at()
 
     def _held_from_files(self) -> tuple[float, int, int, int]:
         """(since, ladder ends, longest cycle, open cycle's bets) for a state saved before they were kept: since =
@@ -143,10 +146,20 @@ class Bot:
         except (OSError, ValueError, KeyError):
             return 0.0, 0, 0, 0
 
+    def _last_bet_at(self) -> float:
+        """When the newest bet in History was placed (unix), 0 for none: active_at for a state saved before it was kept."""
+        from .charts import jst_unix
+        from .trades import read_trades
+        try:
+            rows = read_trades(self.cfg.trade_log)
+            return float(jst_unix(rows[-1].get("placed") or rows[-1].get("time", "")) or 0.0) if rows else 0.0
+        except (OSError, ValueError, KeyError):
+            return 0.0
+
     def save(self) -> None:
         write_json(self.state_path, {"ladder": self.ladder.to_dict(), "bet": self.bet, "done_round": self.done_round,
                                      "pending": self.pending, "halted": self.halted, "halt_message": self.halt_message,
-                                     "stop_after_win": self.stop_after_win})
+                                     "stop_after_win": self.stop_after_win, "active_at": self.active_at})
 
     def reset(self, keep_counts: bool = False) -> None:
         """A fresh ladder at step 1 with zero profit; keep_counts ("Reset only ladder") keeps Profit since Reset and
@@ -165,7 +178,7 @@ class Bot:
         self.save()
         self.log.info("Reset: fresh ladder at step 1%s", " (profit and counts kept)" if keep_counts else "")
 
-    def on_start(self) -> None:
+    def on_start(self, resumed: bool = False) -> None:
         if self.halted == "ladder" and not self.waits_at_step1():
             raise ValueError(f"{self.halt_message} Press Reset to start a new ladder.")
         if self.target_reached():
@@ -173,6 +186,8 @@ class Bot:
                              f"${self.cfg.stop_profit_usd:.2f}. Press Reset to start counting again, or raise "
                              f"Until earn.")
         self.halted, self.halt_message, self.stop_after_win = "", "", False
+        if not resumed or not self.active_at:        # Start pressed: "Stop if no bet for" counts again from now
+            self.active_at = self.clock()
         if not self.ladder.since:                     # the first Start after a Reset: held time counts from now
             self.ladder.since = self.clock()
         self.save()
@@ -252,8 +267,17 @@ class Bot:
             self._confirm_pending()
         if self.bet:
             self._hold()
-        else:
+        elif not self._idle_stop():
             self._enter()
+
+    def _idle_stop(self) -> bool:
+        """Stop if no bet for: no bet placed for that many hours since the last bet or Start -> halt "idle"."""
+        hours = float(getattr(self.cfg, "idle_stop_hours", 0) or 0)
+        if hours <= 0 or self.pending or not self.active_at or self.clock() - self.active_at < hours * 3600:
+            return False
+        self._halt("idle", f"No bet for {fmt_secs(self.clock() - self.active_at)} (Stop if no bet for {hours:g} h): "
+                           f"stopped by itself. Press Start to try again.")
+        return True
 
     def _wait(self, message: str, key: str = "", level: int = logging.INFO) -> None:
         """Show `message` on the page; log it once per `key` (e.g. once per round), not every tick."""
@@ -651,6 +675,7 @@ class Bot:
         if fill is None:
             return self._wait(f"Not enough {side.upper()} shares for sale up to {cap:.2f}; retrying",
                               key=f"thin:{cur.slug}")
+        self.active_at = now
         self.bet = {"slug": cur.slug, "title": cur.title, "side": side, "token": cur.token(side), "step": self.ladder.step,
                     "shares": fill.shares, "price": fill.avg_price, "cost": fill.cost, "fee": fill.fee,
                     "start": cur.start, "end": cur.end, "placed": now, "url": cur.url, "best_price": price,
