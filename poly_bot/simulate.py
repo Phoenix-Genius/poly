@@ -5,10 +5,9 @@ Pure logic, no I/O. Two ways to get each bet's price and result:
 - **real** (the default): replay Polymarket's past rounds of the bot's coin and timeframe (history.py: each round's
   result and Up price minute by minute) through the bot's own entry rule for its Bet mode, so every bet has the
   price the bot would really have paid then, and wins only if that round really went that way:
-    side: the side the Side mode picks, at the first moment in the Entry window its price is within Min/Max price;
-    conditions: every COND_STEP seconds, strategy.sides_allowed (the bot's own rule) on the time left, where the
+    both modes: every COND_STEP seconds, strategy.sides_allowed (the bot's own rule) on the time left, where the
           coin is then (Binance 1 s candles, history.CoinPaths "c") and the token's price then; the leader (dearer
-          side) when both sides pass, within Price to. Priced at the next recorded point when Move is a condition
+          side) when both sides pass (side mode: only the side the Side mode picks), within Price to. Priced at the next recorded point when Move is a condition
           (the market reprices within seconds of the coin's move), HIT_FILL of the way from Price from to the next
           recorded price when Price was just reached (prices jump between the bot's 2 s checks; calibrated on the
           paper bots' real hit fills).
@@ -60,9 +59,11 @@ def default_gap(cfg) -> float:
     """The price gap to assume before the bot's own bets measure it. conditions mode: with Price as an AND the bot
     always sees the price before buying, like the old hit mode, so its gap; else the biggest of its conditions' old
     modes (move's 13.7c comes from buying the instant the coin crosses, whatever the price)."""
-    if getattr(cfg, "entry_mode", "side") != "conditions":
-        return DEFAULT_GAP["side"]
     conds = cfg.conditions()
+    if getattr(cfg, "entry_mode", "side") != "conditions":   # side mode: bought near the start at a fair price
+        return DEFAULT_GAP["move"] if "move" in conds else DEFAULT_GAP["side"]
+    if not conds:
+        return DEFAULT_GAP["side"]
     if conds.get("price") == "and":
         return DEFAULT_GAP["hit"]
     like = {"move": "move", "price": "hit", "time": "time"}
@@ -71,7 +72,7 @@ def default_gap(cfg) -> float:
 
 def needs_coin(cfg) -> bool:
     """Whether the replay needs the coin's own price inside each round (CoinPaths)."""
-    return getattr(cfg, "entry_mode", "side") == "conditions" and "move" in cfg.conditions()
+    return "move" in cfg.conditions()
 
 
 def ladder_free(cfg) -> bool:
@@ -114,24 +115,16 @@ def _ask(mid: float) -> float:
 
 def entry_for(cfg, rnd: dict, side: Optional[str] = None) -> Optional[tuple]:
     """(seconds into the round, side, price paid) where the bot would have bought in this round, or None.
-    side mode needs the `side` the Side mode picked; in conditions mode the conditions pick it."""
+    side mode needs the `side` the Side mode picked (the conditions must be true for it); in conditions mode the
+    conditions pick it."""
     length = rnd["end"] - rnd["start"]
     opens, closes = entry_span(cfg, length)
-    h = rnd["h"]
-    times = [opens] + [t for t, _ in h if opens < t <= closes]
-    mode = getattr(cfg, "entry_mode", "side")
-    cap = buy_cap(cfg)
-    if mode == "conditions":
-        return _entry_conditions(cfg, rnd, opens, closes, cap)
-    for t in times:                                         # side mode: the picked side within Min/Max price
-        up = _price_at(h, t)
-        a = _ask(up if side == "up" else 1 - up)
-        if cfg.min_price - 1e-9 <= a <= cfg.max_price + 1e-9:
-            return t, side, a
-    return None
+    want = side if getattr(cfg, "entry_mode", "side") != "conditions" else None
+    return _entry_conditions(cfg, rnd, opens, closes, buy_cap(cfg), want)
 
 
-def _entry_conditions(cfg, rnd: dict, opens: float, closes: float, cap: float) -> Optional[tuple]:
+def _entry_conditions(cfg, rnd: dict, opens: float, closes: float, cap: float,
+                      want: Optional[str] = None) -> Optional[tuple]:
     h, conds = rnd["h"], cfg.conditions()
     coin = rnd.get("coin")
     if "move" in conds and not (coin and (coin.get("a") or coin.get("c"))):
@@ -148,6 +141,8 @@ def _entry_conditions(cfg, rnd: dict, opens: float, closes: float, cap: float) -
             c = coin.get("a") or coin["c"]
             move = c[min(len(c) - 1, int(t // coin.get("s", 1)))]
         sides, _ = sides_allowed(cfg, length - t, move, asks)
+        if want is not None:                            # side mode: only the side the Side mode picked
+            sides = [want] if want in sides else []
         if sides:
             s = leader_of(sides, asks)
             later = [p for tp, p in h if tp >= t]
@@ -167,7 +162,7 @@ def _entry_conditions(cfg, rnd: dict, opens: float, closes: float, cap: float) -
 
 
 def with_gap(e: Optional[tuple], gap: float, cap: float) -> Optional[tuple]:
-    """An entry with the price gap added; None if that real price is above Price to (or Max price) (the bot wouldn't buy)."""
+    """An entry with the price gap added; None if that real price is above Price to (the bot wouldn't buy)."""
     if e is None or not gap:
         return e
     price = min(0.99, max(0.01, round(e[2] + gap, 2)))

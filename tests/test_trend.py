@@ -90,8 +90,7 @@ class TrendSimulation(unittest.TestCase):
             res = "down" if i % 4 == 3 else "up"
             rounds.append({"slug": f"r{i}", "start": 1_800_000_000 + 300 * i, "end": 1_800_000_300 + 300 * i,
                            "result": res, "h": [[-60, 0.5], [10, 0.5], [200, 0.5]]})
-        cfg = BotConfig(side_mode="trend_follow", trend_window="1d", first_side="down", min_price=0.01,
-                        max_price=0.99)
+        cfg = BotConfig(side_mode="trend_follow", trend_window="1d", first_side="down", cond_price="off")
         feed = RealFeed(cfg, rounds, random.Random(3))
         lad = Ladder()
         sides = [feed.next(lad)[2] for _ in range(60)]

@@ -36,7 +36,7 @@ The first run sets up Python by itself (needs 64-bit Python 3.11-3.14 on the com
 SDK for live trading). Your browser opens **http://127.0.0.1:8090**, then:
 
 1. **＋ New bot**: pick the coin and the round length.
-2. **Settings** (middle column): choose the sizing, side mode and max price, then **Save settings**.
+2. **Settings** (middle column): choose the sizing, side mode and the conditions (Time left, Price), then **Save settings**.
 3. Check the **Step ladder**: how many losses in a row your budget pays for.
 4. Click **▶ Start**.
 
@@ -64,7 +64,7 @@ stop is paid out the next time you start that bot.
 5. **Start** asks you to confirm real money, with the budget and the first bet's cost.
 
 How live bets work:
-- Each bet is a **fill-or-kill market order** for the cost worked out from the live book, never above Max price:
+- Each bet is a **fill-or-kill market order** for the cost worked out from the live book, never above Price to:
   it fills completely or not at all. The shares received and the pUSD spent (fee included) are read back from
   Polymarket, so the history shows the real numbers.
 - After a **won** round the bot **claims** the winnings (redeems the shares for pUSD). If Polymarket's chain
@@ -78,11 +78,11 @@ How live bets work:
 
 ## 2. How a round goes
 
-1. A round starts (e.g. 12:05:00 for a 5-minute round). Within the **entry window** (default: the first third of
-   the round) the bot picks a side and looks at its order book.
-2. If the side's best price is at or under **Max price**, it buys the number of shares this step needs, walking the
-   book cheapest first. It's all or nothing: if not enough shares are for sale up to Max price, it tries again a
-   few seconds later.
+1. A round starts (e.g. 12:05:00 for a 5-minute round). Side mode picks a side (once per round for random) and
+   waits until every condition that is on is true for it: by default **Time left** ≥ 200 s (the first 100 s of a
+   5m round) and **Price** 0.45-0.55.
+2. Then it buys the number of shares this step needs, walking the book cheapest first, never above **Price to**.
+   It's all or nothing: if not enough shares are for sale up to Price to, it tries again a few seconds later.
 3. One bet per round. After the round ends the bot waits for Polymarket's result (1 to 5 minutes), pays it out,
    and moves the ladder: a **win** goes back to step 1, a **loss** goes one step up.
 4. Because the result arrives after the next round has started, a 5-minute bot usually bets in the next round a
@@ -113,7 +113,7 @@ every 256 streaks, and then the $2.50 wins of all those streaks are gone at once
 odds; it trades many small wins for a rare big loss. Paper-trade first.
 
 Higher entry prices win more often but pay less, so the ladder grows faster: at a price of 0.60 the bets go $4.03,
-$10.51, $27.43, $71.58, $186.79: step 5 costs almost 4× as much as at 0.50. **Max price** keeps the bot from buying expensive sides.
+$10.51, $27.43, $71.58, $186.79: step 5 costs almost 4× as much as at 0.50. **Price to** keeps the bot from buying expensive sides.
 
 **multiply sizing** is the classic martingale: the first bet costs **Starting bet**, each loss multiplies the next
 one by **Multiplier**. Because a win returns only ~1.93× at 0.50, a multiplier of 2 does *not* recover a streak;
@@ -129,7 +129,7 @@ A few days of betting can't show what a martingale does over months: the rare lo
 last 2,016 rounds, about 7 days of 5m, with the Up price minute by minute; downloaded once in about a minute, kept in
 `data/history/`, then topped up) through the Bet mode's own entry rule:
 
-- **side:** the side the Side mode picks, at the first moment in the Entry window its price is within Min/Max price;
+- **side:** the side the Side mode picks, at the first check (every 2 s) where every condition that is on is true for it, like conditions mode;
 - **hit:** the first side to reach the Hit price. Prices jump between the bot's checks, so the fill is placed 60%
   of the way from the Hit price to the next recorded price (the paper bots' real hit fills averaged 0.83 for 0.75;
   the simulation gives 0.825); above Pay at most the bot waits;
@@ -172,20 +172,17 @@ ladder end / used up the budget, the longest losing streak, the win rate against
 | `start_usd` | 3 | multiply: the first bet's cost, fee included. |
 | `multiplier` | 2.2 | multiply: the next bet after a loss is this many times bigger. |
 | `recover_wins` | 1 | **Recover over (wins)**, recover sizing: how many wins pay back a losing streak. 1 = one win pays back everything (bets ~2× per loss). 2 = each win pays back half of what is still owed plus the Profit per win (~1.5× per loss), 3 = a third (~1.35×). The rest is carried to the next bets; a loss spreads the debt over N wins again. |
-| `target_steps` | 0 (= off) | Steps to survive: works out the first bet (Profit per win, or Starting bet with multiply) so the budget pays for this many losses in a row even at the Max price. Recalculated at each new streak from the budget left. |
+| `target_steps` | 0 (= off) | Steps to survive: works out the first bet (Profit per win, or Starting bet with multiply) so the budget pays for this many losses in a row even at Price to (side mode only). Recalculated at each new streak from the budget left. |
 | `max_steps` | 0 (= budget decides) | End the ladder after this many losses in a row. |
 | `on_ladder_end` | reset | `stop` = halt (press Reset, or Reset ▾ → Reset only ladder to keep the profit and counts). `reset` = accept the loss and start again at step 1. |
-| `entry_mode` | side | `side` = pick a side by `side_mode` and buy it within Min/Max price in the entry window. `conditions` = bet when your `cond_*` conditions below are met (Time left, Move, Price; each on or off, every one that is on must be true). Bots saved in the old hit, time, move or mixed modes are converted to conditions that bet the same (hit = Price from the Hit price to Pay at most; time = Time left + Price from Leader at least to Pay at most; move = Move + Price up to Pay at most). |
-| `cond_time`, `cond_move`, `cond_price` | and | conditions mode: each condition is an on/off switch (`and` = on, `off`). The bot bets a side when every condition that is on is true for it. (OR and `cond_join` were removed on 2026-11-23; old settings with `or` load as `and`.) When both sides pass (e.g. Time alone), it bets the leader (the dearer side); `side_mode` isn't used. |
-| `cond_time_sec` | 90 | conditions: Time left is true while this many seconds or fewer are left (until 5 s before the end). |
-| `cond_time_min_sec` | 0 (= no limit) | conditions: Time left is true only while at least this many seconds are left, so the bot stops entering then. `cond_time_sec` 240 + `cond_time_min_sec` 180 = only 60-120 s into a 5m round. |
-| `cond_move_usd` | 10 | conditions: Move is true for Up while the coin's live price (Chainlink, what rounds settle on) is this many dollars above the Price To Beat, for Down while that far below (the price right now). |
-| `cond_price_min`, `cond_price_max` | empty | conditions: Price is true for each side whose best ask is in this range; empty `cond_price_min` = 0.50 (the favourite only), empty `cond_price_max` = 0.95. `cond_price_max` is also the order's limit (the most the bot pays per share); Price off = no limit (up to 0.99). |
+| `entry_mode` | side | The page shows it as a **Side \| Move** switch (Side = `side`, Move = `conditions`; Move mode always uses the Move condition). Both modes bet only when every `cond_*` condition that is on is true. `side` = `side_mode` picks the side and the conditions must be true for it. `conditions` = the conditions pick the side (Move, Price, Time left; each on or off, every one that is on must be true). Bots saved in the old hit, time, move or mixed modes are converted to conditions that bet the same (hit = Price from the Hit price to Pay at most; time = Time left + Price from Leader at least to Pay at most; move = Move + Price up to Pay at most). Side bots saved with the old `min_price`, `max_price` and `entry_window_sec` (before 2026-11-23) get Price from `min_price` (0 = 0.01) to `max_price`, Time left ≥ (round length − window) s left (auto = the first third), Move off. |
+| `cond_time`, `cond_price` | and | On the page these are two-handle sliders: **Price** (0.05 steps, ends = any; any–any = `cond_price` off) and **Time in the round** (30 s steps from begin to end; begin–end = `cond_time` off). Both Bet modes: each condition is an on/off switch (`and` = on, `off`). The bot bets a side when every condition that is on is true for it. (OR and `cond_join` were removed on 2026-11-23; old settings with `or` load as `and`.) Conditions mode: when both sides pass (e.g. Time alone), it bets the leader (the dearer side); `side_mode` isn't used. Side mode: only the side `side_mode` picked. |
+| `cond_time_sec` | 0 (= from the start) | Time left is true while this many seconds or fewer are left (until 5 s before the end). |
+| `cond_time_min_sec` | 200 | Time left is true only while at least this many seconds are left, so the bot stops entering then. `cond_time_sec` 240 + `cond_time_min_sec` 180 = only 60-120 s into a 5m round; 200 alone = the first 100 s of a 5m round. 0 = no limit. On the page an empty box saves 0. |
+| `cond_move_usd` | 10 | Conditions mode only (side mode ignores Move: the Side mode picks the side). Move is true for Up while the coin's live price (Chainlink, what rounds settle on) is this many dollars above the Price To Beat, for Down while that far below (the price right now). |
+| `cond_price_min`, `cond_price_max` | 0.45, 0.55 | Price is true for each side whose best ask is in this range; empty `cond_price_min` = 0.50 (the favourite only), empty `cond_price_max` = 0.95. `cond_price_max` is also the order's limit (the most the bot pays per share); Price off = no limit (up to 0.99). |
 | `side_mode` | alternate | `alternate` Up/Down/Up…, `follow_last` = what the last finished round was, `opposite_last` = against it, `cheaper` = the lower-priced side, `leader` = the dearer side, `up_only`, `down_only`, `flip_on_loss`, `flip_on_win`, `random`. |
 | `first_side` | up | The first side for alternate/flip modes, and the fallback when the last result isn't known. |
-| `min_price` | 0.45 | Never bet on a side cheaper than this (stops long shots). If it is cheaper, the bot waits; after the entry window it skips the round. 0 = no minimum. |
-| `max_price` | 0.55 | Never pay more per share. If the side costs more, the bot waits; after the entry window it skips the round. |
-| `entry_window_sec` | 0 (= auto) | Bet only this many seconds into a round. Auto = the first third (5m: 100 s, 15m: 5 min, 1h: 20 min, 4h: 80 min, daily: 8 h). |
 | `poll_interval_sec` | 2 | How often the bot checks. |
 | `result_wait` | fast | **Result**: when a bet counts as won or lost, so the bot can bet again. fast = ~10-30 s after the round, once the bot's own 60 s TWAP ended clearly away from the Price To Beat (BTC: ~$5) and the market agrees (0.97+); close rounds wait for the official result, which is checked for every bet and corrects the ladder and History if it ever differs. official = wait for Polymarket's result (~3 min), so after a bet the next one comes in the last ~2 min of the next round. |
 

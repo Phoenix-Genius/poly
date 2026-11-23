@@ -27,13 +27,14 @@ class AppTest(unittest.TestCase):
     def test_reset_and_settings_logged_for_history(self):
         self.app.create({"coin": "BTC", "timeframe": "5m"})
         ctl = self.app.get("btc-5m")
-        ctl.put_settings({"entry_mode": "conditions", "cond_time": "off", "cond_move": "off", "cond_price_min": 0.7})
+        ctl.put_settings({"entry_mode": "conditions", "cond_time": "off", "cond_price_min": 0.7,
+                          "cond_price_max": 0.9})
         ctl.put_settings({"cond_price_min": 0.7})                 # nothing changed: nothing logged
         ctl.reset()
         ev = ctl.status()["events"]
         self.assertEqual([e["kind"] for e in ev], ["settings", "reset"])
         self.assertIn("Bet mode side → conditions", ev[0]["text"])
-        self.assertIn("Price from 0 → 0.7", ev[0]["text"])
+        self.assertIn("Price from 0.45 → 0.7", ev[0]["text"])
         self.assertIn("was step 1", ev[1]["text"])
 
     def test_budget_bot_shows_its_own_balance(self):
@@ -65,7 +66,7 @@ class AppTest(unittest.TestCase):
         from poly_bot.trades import append_trade
         self.app.create({"coin": "BTC", "timeframe": "5m", "name": "Pelican"})
         src = self.app.get("pelican")
-        src.put_settings({"entry_mode": "conditions", "cond_time_sec": 120, "budget_usd": 500, "network": "live"})
+        src.put_settings({"entry_mode": "conditions", "cond_time_sec": 120, "cond_time_min_sec": 0, "budget_usd": 500, "network": "live"})
         save_keys(src.folder, {"private_key": "ab" * 32, "wallet": "0x" + "1" * 40, "relayer_key": "rk",
                                "relayer_address": "0x" + "2" * 40})
         append_trade(src.cfg.trade_log, {"time": "2026-11-14 00:00:00", "round": "r", "side": "up", "result": "up"})
@@ -83,7 +84,7 @@ class AppTest(unittest.TestCase):
     def test_setting_presets(self):
         self.app.create({"coin": "BTC", "timeframe": "5m", "name": "Pelican"})
         src = self.app.get("pelican")
-        src.put_settings({"entry_mode": "conditions", "cond_time_sec": 90, "budget_usd": 300, "network": "live"})
+        src.put_settings({"entry_mode": "conditions", "cond_time_sec": 90, "cond_time_min_sec": 0, "budget_usd": 300, "network": "live"})
         out = self.app.save_preset({"name": "time 90", "settings": {**src.cfg.settings(), "bot_name": "x"}})
         p = out["presets"]["time 90"]
         self.assertEqual((p["entry_mode"], p["cond_time_sec"]), ("conditions", 90))
@@ -111,8 +112,8 @@ class AppTest(unittest.TestCase):
     def test_bulk_test_makes_paper_bots_and_compare(self):
         from poly_bot.trades import append_trade
         self.app.create({"coin": "BTC", "timeframe": "5m", "name": "Base"})
-        self.app.get("base").put_settings({"entry_mode": "conditions", "cond_time_sec": 90, "network": "live"})
-        plan = [{"name": f"Move {v}", "settings": {"cond_move": "and", "cond_move_usd": v}} for v in (10, 20)]
+        self.app.get("base").put_settings({"entry_mode": "conditions", "cond_time_sec": 90, "cond_time_min_sec": 0, "network": "live"})
+        plan = [{"name": f"Move {v}", "settings": {"cond_move_usd": v}} for v in (10, 20)]
         with self.assertRaises(ValueError):                                       # a bad value: none is made
             self.app.bulk_create({"copy_from": "base", "bots": plan + [{"name": "Move x", "settings": {"multiplier": 0.5}}]})
         with self.assertRaises(ValueError):                                       # live can't be set
@@ -274,7 +275,8 @@ class AppTest(unittest.TestCase):
             res = rng.choice(["up", "down"])
             end_p = 0.9 if res == "up" else 0.1
             rounds.append({"slug": f"r{i}", "start": 1000.0 + 300 * i, "end": 1300.0 + 300 * i, "result": res,
-                           "h": [[t, round(0.5 + (end_p - 0.5) * t / 300, 3)] for t in range(-30, 301, 60)]})
+                           "h": [[t, round(0.5 + (end_p - 0.5) * t / 300, 3)] for t in range(-30, 301, 60)],
+                           "coin": {"s": 60, "c": [(50 if res == "up" else -50) * m / 5 for m in range(6)]}})
 
         class FakeHistory:
             def __init__(self, pm):
@@ -283,13 +285,20 @@ class AppTest(unittest.TestCase):
             def rounds(self, coin, tf):
                 return rounds, None
 
+        class FakePaths:                                         # the coin's moves (Move mode needs them)
+            def paths(self, coin, tf, rs):
+                return {r["slug"]: r["coin"] for r in rs}, None
+        patcher = mock.patch("poly_bot.web.COIN_PATHS", FakePaths())
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.app.create({"coin": "BTC", "timeframe": "5m"})
         ctl = self.app.get("btc-5m")
-        form = {"entry_mode": "conditions", "cond_time": "and", "cond_time_sec": 120, "cond_move": "off", "cond_price": "off"}
+        form = {"entry_mode": "conditions", "cond_time": "and", "cond_time_sec": 120, "cond_time_min_sec": 0, "cond_move_usd": 5,
+                "cond_price": "off"}
         with mock.patch("poly_bot.web.History", FakeHistory):
             r = ctl.simulate({"bets": 100, "runs": 10, "bankroll": 300, "settings": form})
         self.assertEqual((r["bankroll"], r["mode"]), (300, "real"))
-        self.assertEqual((r["gap"]["gap"], r["gap"]["measured"]), (DEFAULT_GAP["time"], False))   # no own bets yet
+        self.assertEqual((r["gap"]["gap"], r["gap"]["measured"]), (DEFAULT_GAP["move"], False))   # no own bets yet
         self.assertEqual(ctl.cfg.entry_mode, "side")             # simulate doesn't save
         ctl.put_settings(form)
         for rnd in rounds[:40]:                                  # the bot really paid 3 cents above the replay
@@ -312,7 +321,8 @@ class AppTest(unittest.TestCase):
             res = rng.choice(["up", "down"])
             end_p = 0.9 if res == "up" else 0.1
             rounds.append({"slug": f"r{i}", "start": 1000.0 + 300 * i, "end": 1300.0 + 300 * i, "result": res,
-                           "h": [[t, round(0.5 + (end_p - 0.5) * t / 300, 3)] for t in range(-30, 301, 60)]})
+                           "h": [[t, round(0.5 + (end_p - 0.5) * t / 300, 3)] for t in range(-30, 301, 60)],
+                           "coin": {"s": 60, "c": [(50 if res == "up" else -50) * m / 5 for m in range(6)]}})
 
         class FakeHistory:
             def __init__(self, pm):
@@ -321,13 +331,19 @@ class AppTest(unittest.TestCase):
             def rounds(self, coin, tf):
                 return rounds, None
 
+        class FakePaths:                                         # the coin's moves (Move mode needs them)
+            def paths(self, coin, tf, rs):
+                return {r["slug"]: r["coin"] for r in rs}, None
+        patcher = mock.patch("poly_bot.web.COIN_PATHS", FakePaths())
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.app.create({"coin": "BTC", "timeframe": "5m"})
         ctl = self.app.get("btc-5m")
         with mock.patch("poly_bot.web.History", FakeHistory):
             r = ctl.simulate({"bets": 50, "runs": 20, "settings": {"entry_mode": "conditions", "cond_time_sec": 120,
-                                                                   "cond_move": "off", "cond_price": "off"}})
+                                                                   "cond_time_min_sec": 0, "cond_move_usd": 5, "cond_price": "off"}})
         self.assertEqual(r["mode"], "real")
-        self.assertEqual(r["p_win"], 1.0)                        # the leader 2 min before the end always won here
+        self.assertEqual(r["p_win"], 1.0)                        # the move 2 min before the end always won here
         self.assertGreater(r["price"], 0.7)                      # bought at the leader's real price, not 0.75 flat
         self.assertEqual(r["history"]["rounds"], 300)
         self.assertTrue(all("round" in t for t in r["log"] if not t.get("event")))
@@ -349,12 +365,12 @@ class AppTest(unittest.TestCase):
         plan = ctl.plan({"sizing": "multiply", "start_usd": 10, "multiplier": 2, "price": 0.4})
         self.assertAlmostEqual(plan["rows"][0]["cost"], 10, delta=0.02)
         self.assertEqual(ctl.cfg.sizing, "recover")             # plan doesn't save
-        ctl.put_settings({"max_price": 0.55, "budget_usd": 200})
-        self.assertEqual(json.loads(ctl.config_path.read_text())["max_price"], 0.55)
+        ctl.put_settings({"cond_price_max": 0.6, "budget_usd": 200})
+        self.assertEqual(json.loads(ctl.config_path.read_text())["cond_price_max"], 0.6)
         with self.assertRaises(ValueError):
-            ctl.put_settings({"max_price": 1.5})
+            ctl.put_settings({"cond_price_max": 1.5})
         with self.assertRaises(ValueError):
-            ctl.put_settings({"min_price": 0.6})                # must be below the max price
+            ctl.put_settings({"cond_price_min": 0.7})           # must be below Price to
         s = ctl.put_settings({"paper_balance_usd": 5000})          # applies at once, no Reset paper needed
         self.assertEqual((s["wallet"], s["start_balance"]), (5000, 5000))
         with self.assertRaises(ValueError):

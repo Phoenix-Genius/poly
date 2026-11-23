@@ -4,6 +4,80 @@ Every change, newest first. See AGENTS.md for the rules (what / why / how / test
 
 ## [Unreleased]
 
+## [1.4.32] - 2026-11-23
+
+### 🎚️ Price and Time are two-handle sliders
+- **What:** in Mode & side, **Price** and **Time in the round** are now material-style two-handle sliders (thin
+  track, filled part between the handles, round handles with a halo), with a box at each end. Price: 0.05 steps,
+  both ends "any" (no limit), and a price can still be typed in a box (exact, e.g. 0.43). Time: 30 s steps from the
+  round's **begin** to its **end** (e.g. begin–1:40 = the first 100 s of a 5m round, 3:30–end = the last 90 s). The
+  Off/On switches are gone: any–any = no Price condition, begin–end = no Time condition.
+- **Why:** the owner asked for sliders like a two-head range control ("i love material design UIs").
+- **How:** `static/index.html`: `DUAL` (dual_price, dual_time) pseudo fields drawn by `dualHtml()` over hidden
+  inputs holding the real settings (`cond_price`, `cond_price_min/max`, `cond_time`, `cond_time_sec`,
+  `cond_time_min_sec`), so saving and the server are unchanged. `dualPos()` maps settings to handles (time into the
+  round = round length − seconds left; an old 0 Price from/to = 0.50/0.95), `dualSet()` writes one end back (any =
+  0.01 / 0.99; begin = ≤ s left 0, end = ≥ s left 0; both ends = the condition off; the handles never cross),
+  `dualDraw()` redraws (also when the round length changes). The price texts say "any" for 0.01 / 0.99.
+- **Tests:** node check of dualPos/dualSet/dualText with a fake page (defaults, any–any = off, old empty prices,
+  180–240 s left = 1:00–2:00, last 90 s, 15m); all unit tests pass.
+
+### 🧩 Side mode uses the conditions (Min/Max price and Entry window merged into them)
+- **What:** side mode now has the same **Time left / Move / Price** rows as conditions mode. The Side mode still
+  picks the side; the bot bets it when every condition that is on is true for it. The old **Min price**, **Max
+  price** and **Entry window** boxes are gone: Price from/to is the price range (the Price ± slider is removed: type the two prices),
+  Time left's "≥ s left" is the entry window (first 100 s of a 5m round = ≥ 200 s left), and "≤ s left" empty =
+  from the round's start. Side mode can now bet late in the round too (e.g. the last 90 s). **Move is
+  conditions mode only**: in side mode the Side mode picks the side, and Move would only skip the rounds where the
+  pick goes against the move (about half), so its row is hidden there and the bot ignores it (`BotConfig.conditions()`
+  leaves it out; the saved value counts again in conditions mode). **Bet mode is a Side | Move switch** on the page
+  (Side = `side`, Move = `conditions`; the saved values don't change): Side shows the Side mode select, Move shows
+  "≥ $ from beat" beside it (same row); then Price and Time left. **Move mode always uses Move** (the owner: "when choose
+  move then that means move one no more need move switch"): the `cond_move` setting is removed and
+  `BotConfig.conditions()` adds Move in conditions mode. This changes 4 saved bots that had Move off (btc-5m-2,
+  -4, -5, -11: old hit/time bots): they now also need the move. The conditions are in the order **Move, Price,
+  Time left** everywhere (form rows, chips, Bet mode tile, presets, logs; `FIELDS` and `conditions()` order), as
+  the owner asked.
+  A random (or trend_random) side is picked once per round, not again at every check.
+- **Why:** the owner asked to integrate the price range and entry window with the conditions: they did the same
+  job twice. A coin flip at every check would bet whichever side first reached the price range, so it is now
+  one flip per round.
+- **How:** `config.py`: `min_price`, `max_price`, `entry_window_sec` removed from `FIELDS`; `upgrade()` turns old
+  side settings into conditions (`side_conditions`: Price from Min (0 → 0.01) to Max, Time left ≥ round length −
+  window (auto = the first third), Move off) and fills `OLD_COND_DEFAULTS` into old files missing a condition key,
+  so every saved bot bets as before (checked on all 55 saved bots: conditions bots unchanged, side bots the same
+  window and prices). New defaults: Time left on with ≤ empty (0 = from the start) and ≥ 200, Move off, Price
+  0.45-0.55. `strategy.py`: `entry_span`, `buy_cap`, `plan_price` are the same for both modes; `entry_window`
+  removed; new `side_blocked()` (why the picked side doesn't pass). `engine.py`: `_enter` reads the move for both
+  modes, side mode checks `side_blocked`, `_picked` keeps the round's random side. `simulate.py`: side mode replays
+  through the conditions rule for the picked side (`entry_for(..., side)`); `needs_coin`/`default_gap` look at
+  Move in both modes. Page: the condition rows show in both modes (the Price ± slider, its CSS and
+  `spreadFromPrices`/`pricesFromSpread` removed: the owner didn't need it), the chips, Bet mode tile and presets show side mode's conditions; an empty
+  box that means "off" (ZERO_IS_OFF) now saves 0, not the setting's default (Stop if no bet for: empty was 24 h).
+- **Tests:** new `tests/test_side_conditions.py` (upgrade of old side files, old conditions files missing keys,
+  `side_blocked`, one random pick per round, a late side window, replay, gap); engine/strategy/web/trend tests moved
+  to the new keys. All 188 pass.
+
+### 🪜 Step shows where a ladder ended
+- **What:** in History (the bot's, All bots' and the simulation's run 1), the losing bet that ended a ladder now shows
+  how many bets its recovery cycle took in the Step column (like "*N" on a cycle-ending win), red and bold with 🪜
+  (e.g. "🪜21" for 21 bets under Recover over 2); hover says the next step didn't fit the budget.
+- **Why:** the owner asked: before, that loss had an empty Step cell, so you had to read the ladder-end row to
+  know how deep the ladder went.
+- **How:** `cycleMarks()` keeps the cycle's bet count on each loss mark, remembers the last loss and sets `ended` on its mark when a ladder end row (`kind` or
+  sim `event` "ladder_end") closes the cycle; `stepTd()` draws it. A Reset doesn't mark it.
+- **Tests:** checked `cycleMarks`/`stepTd` in node (recover over 1 and 2); `node --check`.
+
+### ⚡ Switching bots shows the right settings at once
+- **What:** clicking a bot no longer shows a wrong settings form (Bet mode "side", every condition Off, the old
+  bot's name and chips) for 1-2 s. A bot opened before in this page fills the form at once; one opened the
+  first time shows "Loading…" until its settings come.
+- **Why:** the owner saw another bot's Mode & side panel for a moment after each click.
+- **How:** `static/index.html`: `settingsSeen` keeps each bot's last settings from `status`; `formFromCache()`
+  (after `buildForm()` on bot change and at start) fills from it, or adds `#form.loading`. `refresh()` ignores a
+  status that arrives for a bot no longer picked (it could fill the new bot's form with the old one).
+- **Tests:** `node --check`; all unit tests pass.
+
 ## [1.4.31] - 2026-11-23
 
 ### 🔘 Conditions are on/off switches, all AND

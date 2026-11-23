@@ -183,6 +183,9 @@
 
   /* settings: name, "Settings" + network and market, the settings as chips; the full form under Details */
   .set-top { position: sticky; top: 0; z-index: 3; background: var(--section-bg); padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
+  #form.loading { position: relative; min-height: 120px; }
+  #form.loading > * { visibility: hidden; }
+  #form.loading::before { content: "Loading…"; position: absolute; left: 12px; top: 12px; color: var(--muted); }
   #setBotName { font-size: 17px; font-weight: 700; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .set-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   .set-title h2 { margin: 0; font-size: 15px; }
@@ -228,8 +231,28 @@
   .card-body > .field > .rec { margin-top: 0; }
   .card-body .field.wide { grid-column: span 2; }
   .card-body.fit { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); }   /* 4 or fewer settings shown: they fill the row */
-  .card-body .field[data-key="price_spread"] { grid-column: 1 / -1; }
-  .card-body .field[data-key="cond_time"], .card-body .field[data-key="cond_move"], .card-body .field[data-key="cond_price"] { grid-column-start: 1; }   /* conditions: one row each for Time, Move and Price */
+  .card-body .field.dual { grid-column: 1 / -1; }   /* Price and Time: a full row each; Move mode's ≥ $ from beat sits beside Bet mode */
+  /* two-handle sliders (material style): thin track, filled part between the handles, round thumbs with a halo */
+  .dual-row { display: flex; align-items: center; gap: 12px; }
+  .field .dual-row .dual-box { width: 64px; flex: none; text-align: center; border-radius: 6px; font-variant-numeric: tabular-nums; }
+  .field .dual-row .dual-box[readonly] { cursor: default; }
+  .dual-track { position: relative; flex: 1; height: 28px; min-width: 120px; }
+  .dual-track::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px;
+    background: color-mix(in srgb, var(--accent) 24%, transparent); }
+  .dual-fill { position: absolute; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--accent); }
+  .field .dual-track input[type=range] { position: absolute; inset: 0; width: 100%; height: 28px; margin: 0; padding: 0; border: 0;
+    background: none; pointer-events: none; -webkit-appearance: none; appearance: none; outline: none; }
+  .dual-track input[type=range]::-webkit-slider-runnable-track { background: none; border: 0; }
+  .dual-track input[type=range]::-moz-range-track { background: none; border: 0; }
+  .dual-track input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 18px; height: 18px;
+    border-radius: 50%; border: 0; background: var(--accent); cursor: grab; transition: box-shadow .15s;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 18%, transparent); }
+  .dual-track input[type=range]::-moz-range-thumb { pointer-events: auto; width: 18px; height: 18px; border-radius: 50%; border: 0;
+    background: var(--accent); cursor: grab; transition: box-shadow .15s; box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 18%, transparent); }
+  .dual-track input[type=range]:hover::-webkit-slider-thumb, .dual-track input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .dual-track input[type=range]:hover::-moz-range-thumb, .dual-track input[type=range]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .dual-track input[type=range]:active::-webkit-slider-thumb { cursor: grabbing; box-shadow: 0 0 0 12px color-mix(in srgb, var(--accent) 26%, transparent); }
+  .dual-track input[type=range]:active::-moz-range-thumb { cursor: grabbing; box-shadow: 0 0 0 12px color-mix(in srgb, var(--accent) 26%, transparent); }
   /* compact: 3+ settings a row; a long label wraps to a second line */
   .field label { display: block; font-weight: 600; font-size: 12px; line-height: 1.25; margin-bottom: 2px; cursor: help; }
   /* conditions' on/off: a two-part Off | On toggle, as tall and wide as the boxes beside it */
@@ -241,6 +264,8 @@
   .field label.switch input:checked ~ .sw-off { background: transparent; color: var(--muted); }
   .field label.switch input:checked ~ .sw-on { background: var(--green); color: #fff; }
   :root.dark .field label.switch input:checked ~ .sw-on { color: #0f1115; }
+  .field label.switch.pick .sw-off, .field label.switch.pick input:checked ~ .sw-on { background: var(--accent); color: #fff; }
+  .field label.switch.pick input:checked ~ .sw-off { background: transparent; color: var(--muted); }
   .field label.switch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
   .field input, .field select { width: 100%; padding: 3px 6px; font-size: 13px; border: 1px solid var(--line); background: var(--input); }
   .field .help { font-size: 12px; color: var(--muted); margin-top: 3px; display: none; }
@@ -450,9 +475,6 @@
   .credit { font-size: 11px; color: var(--muted); }
   .warn { background: var(--red-bg); color: var(--red); border: 1px solid var(--red); padding: 8px 10px; margin: 8px 0; font-size: 13px; }
   #usersDlg { width: min(760px, 96vw); }
-.spread-row { display: flex; align-items: center; gap: 10px; }
-.spread-row input[type=range] { flex: 1; width: auto; padding: 0; accent-color: var(--accent); }
-.spread-row b { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -849,7 +871,16 @@ function select(id) {
   if (formDirty && id !== current && !confirm("Discard unsaved settings?")) return;
   current = id; localStorage.setItem("bot", id); formDirty = false; status = null; histAll = false;
   if (id && location.hash !== "#bot=" + id) history.replaceState(null, "", "#bot=" + id);
-  renderBots(); buildForm(); refresh(); loadPresets();
+  renderBots(); buildForm(); formFromCache(); refresh(); loadPresets();
+}
+// switching bots: the form is rebuilt empty (every box at its first option) until the bot's status comes (1-2 s).
+// Fill it from that bot's settings seen before, or hide it behind "Loading…" so a wrong form never shows.
+const settingsSeen = {};
+function formFromCache() {
+  const v = settingsSeen[current];
+  $("#form").classList.toggle("loading", !v);
+  if (v) fillForm(v);
+  else { $("#summary").innerHTML = $("#setIdChips").innerHTML = ""; $("#setBotName").textContent = bots.find(b => b.id === current)?.name || ""; }
 }
 
 // --- new bot ---
@@ -858,7 +889,7 @@ let presets = {};
 async function loadPresets() { try { presets = (await api("/api/presets")).presets || {}; } catch (e) { presets = {}; } }
 const PRESET_SKIP = ["bot_name", "network", "budget_usd", "paper_balance_usd", "stop_profit_usd"];   // stop_profit_usd = Until earn
 function presetSummary(p) {
-  const m = p.entry_mode === "conditions" ? condText(p) : `side ${p.side_mode}`;
+  const m = p.entry_mode === "conditions" ? `move · ${condText(p)}` : `side ${p.side_mode}` + (condText(p) !== "no condition" ? ` · ${condText(p)}` : "");
   return `${p.coin} ${p.timeframe} · ${m} · ${p.sizing === "percent" ? `${p.bet_pct}% of budget` : p.sizing === "recover" ? `$${p.base_profit_usd}/win` : `×${p.multiplier}`}` +
     (+p.max_steps ? ` · ${p.max_steps} losses` : "");
 }
@@ -953,11 +984,10 @@ $("#newDlg").addEventListener("close", async () => {
 // --- 🧪 Bulk test: paper bots with the base settings and one (or two) settings changed, named "<group> <value>" ---
 const BULK_SKIP = ["bot_name", "network", "coin", "timeframe", "paper_balance_usd", "poll_interval_sec"];
 const BULK_RANGES = {                       // two settings varied together, written "0.45-0.55"
-  "range:price": {label: "Price range (side mode: Min–Max price)", keys: ["min_price", "max_price"]},
-  "range:cond_price": {label: "Price range (conditions: Price from–to)", keys: ["cond_price_min", "cond_price_max"]},
-  "range:cond_time": {label: "Time left window (conditions: ≥–≤ s left)", keys: ["cond_time_min_sec", "cond_time_sec"]},
+  "range:cond_price": {label: "Price range (Price from–to)", keys: ["cond_price_min", "cond_price_max"]},
+  "range:cond_time": {label: "Time left window (≥–≤ s left)", keys: ["cond_time_min_sec", "cond_time_sec"]},
 };
-const COND_OF = {cond_move_usd: "cond_move", cond_time_sec: "cond_time", cond_time_min_sec: "cond_time",
+const COND_OF = {cond_time_sec: "cond_time", cond_time_min_sec: "cond_time",
                  cond_price_min: "cond_price", cond_price_max: "cond_price"};   // a varied value turns its condition on
 let bulkBase = {};
 const fieldOf = k => schema.fields.find(f => f.key === k);
@@ -1020,8 +1050,6 @@ function bulkPreview() {
   const n = plan.length;
   hint.textContent = !f.group.value.trim() ? "Give the group a name." : !n ? "Pick a setting to vary and type its values."
     : `${n} paper bot${n > 1 ? "s" : ""}${n > 40 ? " — too many: 40 at most" : ""}. Each value needs many bets (300+) before the results mean much.` +
-      (plan.some(p => Object.keys(p.settings).some(k => COND_OF[k])) && (plan[0].settings.entry_mode || bulkBase.entry_mode) !== "conditions"
-        ? " ⚠️ The base is in side mode: condition values do nothing there. Pick a conditions base (or vary Bet mode too)." : "") +
       (["random", "trend_random"].includes(bulkBase.side_mode) && !plan.some(p => "side_mode" in p.settings)
         ? " Tip: random side flips a coin per bot, so luck differs between them; Move or leader compares fairer." : "");
   $("#bkCreate").disabled = !n || n > 40 || !f.group.value.trim();
@@ -1112,70 +1140,130 @@ function renderCompare() {
 
 // --- settings form, built from the schema, in groups like the hyperliquid bot ---
 const SIZING_ONLY = {base_profit_usd: "recover", recover_wins: "recover", start_usd: "multiply", multiplier: "multiply", bet_pct: "percent"};
-const ZERO_IS_OFF = ["budget_usd", "stop_profit_usd", "idle_stop_hours", "max_steps", "entry_window_sec", "target_steps", "cond_price_min", "cond_price_max", "cond_time_min_sec"];   // shown empty when 0
+const ZERO_IS_OFF = ["budget_usd", "stop_profit_usd", "idle_stop_hours", "max_steps", "target_steps"];   // shown empty when 0, and an empty box saves 0
 const SIDE_FIRST = ["alternate", "follow_last", "opposite_last", "flip_on_loss", "flip_on_win", "cheaper", "trend_follow"];
 const TREND_MODES = ["trend_random", "trend_follow"];
 const GROUPS = [
   {title: "Market & money", icon: "💼", tone: "money", keys: ["bot_name", "network", "paper_balance_usd", "coin", "timeframe", "budget_usd", "stop_profit_usd", "idle_stop_hours"]},
   {title: "Mode & side", icon: "🧭", tone: "dir", keys: ["entry_mode", "side_mode", "trend_window", "first_side",
-    "cond_time", "cond_time_sec", "cond_time_min_sec", "cond_move", "cond_move_usd", "cond_price", "cond_price_min", "cond_price_max"]},   // conditions: one row per condition
+    "cond_move_usd", "dual_price", "dual_time"]},   // Side: Side mode, Move: ≥ $ from beat; then a slider row each for Price and Time
   {title: "Bet size", icon: "🎯", tone: "target", keys: ["sizing", "bet_pct", "base_profit_usd", "start_usd", "target_steps", "recover_wins", "multiplier"]},
   {title: "Loss recovery", icon: "🔁", tone: "recover", keys: ["max_steps", "on_ladder_end"]},
-  {title: "Entry", icon: "⚙️", tone: "adv", keys: ["min_price", "max_price", "entry_window_sec", "poll_interval_sec", "result_wait"]},
+  {title: "Entry", icon: "⚙️", tone: "adv", keys: ["poll_interval_sec", "result_wait"]},
 ];
 const WIDE = [];             // settings that take 2 columns (none: Market & money fits 3 a row in 2 rows)
 const PLACEHOLDER = {bot_name: "empty = random animal", budget_usd: "whole balance", stop_profit_usd: "off", idle_stop_hours: "off", target_steps: "off", max_steps: "no limit",
-  entry_window_sec: "auto", cond_time_min_sec: "no limit", cond_price_min: "0.50", cond_price_max: "0.95"};
-const SPREAD_HELP = "Slide to set Min and Max price around 0.50 in one go: ±5¢ = 0.45–0.55, ±10¢ = 0.40–0.60. " +
-  "You can still set Min and Max one by one; the slider then says custom.";
-// the Price ± box: fills Min/Max price, and shows their spread when they're even around 0.50
-function spreadFromPrices() {
-  const lo = parseFloat($('#form [name="min_price"]')?.value), hi = parseFloat($('#form [name="max_price"]')?.value);
-  const box = $("#spread");
-  if (!box) return;
-  const even = isFinite(lo) && isFinite(hi) && hi > 0.5 && Math.abs(lo + hi - 1) < 1e-6;
-  if (isFinite(lo) && isFinite(hi)) box.value = Math.round((hi - lo) * 50);
-  $("#spreadVal").textContent = even ? `±${+((hi - 0.5) * 100).toFixed(2)}¢ · ${lo.toFixed(2)}–${hi.toFixed(2)}`
-    : isFinite(lo) && isFinite(hi) ? `custom · ${lo.toFixed(2)}–${hi.toFixed(2)}` : "";
+};
+const ONOFF = [];            // on/off switches (none since the Price and Time sliders: any–any / begin–end = off)
+// Price and Time: two-handle sliders over hidden inputs that hold the saved settings.
+// Price: 0.05 steps; the ends are "any" (no minimum = 0.01, no maximum = 0.99; any–any = Price off).
+// Time: 30 s steps over the round, from its begin to its end (begin–end = Time left off); the window is saved as
+// seconds left: ≤ s left = round − start (begin = 0: from the start), ≥ s left = round − end (end = 0: no limit).
+const DUAL = {
+  dual_price: {label: "Price", keys: ["cond_price", "cond_price_min", "cond_price_max"], step: 0.05, edit: true,
+    help: "Bet only while the side costs between these prices (best ask). Drag the handles (0.05 steps) or type a price in a box. " +
+          "any = no limit at that end; any–any = no price condition (pays up to 0.99). The right price is also the most the bot pays per share."},
+  dual_time: {label: "Time in the round", keys: ["cond_time", "cond_time_sec", "cond_time_min_sec"], step: 30,
+    help: "Bet only during this part of the round (30 s steps), e.g. begin–1:40 = the first 100 s of a 5m round, 3:30–end = the last 90 s. " +
+          "begin–end = the whole round (until 5 s before the end)."},
+};
+const DUAL_KEYS = Object.values(DUAL).flatMap(d => d.keys);
+const roundLen = () => ROUND_SEC[$('#form [name="timeframe"]')?.value] || 300;
+const fmtT = s => s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`
+  : s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s}s`;
+const hid = k => $(`#form [name="${k}"]`);
+// the saved settings -> the handles' positions [lo, hi]
+function dualPos(id) {
+  if (id === "dual_price") {
+    if (hid("cond_price").value === "off") return [0, 1];
+    const lo = +hid("cond_price_min").value || 0, hi = +hid("cond_price_max").value || 0;
+    return [lo === 0 ? 0.5 : lo <= 0.01 ? 0 : lo, hi === 0 ? 0.95 : hi >= 0.99 ? 1 : hi];   // 0 = the old empty: 0.50 / 0.95
+  }
+  const L = roundLen();
+  if (hid("cond_time").value === "off") return [0, L];
+  const top = +hid("cond_time_sec").value || 0, low = +hid("cond_time_min_sec").value || 0;
+  return [top ? Math.max(0, L - top) : 0, low ? Math.max(0, L - low) : L];
 }
-function pricesFromSpread() {
-  const c = parseFloat($("#spread").value);
-  if (!(c > 0 && c < 50)) return;
-  $('#form [name="min_price"]').value = +(0.5 - c / 100).toFixed(4);
-  $('#form [name="max_price"]').value = +(0.5 + c / 100).toFixed(4);
-  spreadFromPrices();
+function dualText(id, end, x) {
+  if (id === "dual_price") return (end === "lo" ? x <= 0.001 : x >= 0.999) ? "any" : (+x).toFixed(2);
+  return end === "lo" && x <= 0 ? "begin" : end === "hi" && x >= roundLen() ? "end" : fmtT(Math.round(x));
 }
-// Time left / Move / Price in conditions mode: an on/off switch (on = "and": every condition that is on must be true)
-const ONOFF = ["cond_time", "cond_move", "cond_price"];
+// draw one slider from the saved settings
+function dualDraw(id) {
+  const box = $(`#form .field[data-key="${id}"]`); if (!box) return;
+  const [lo, hi] = dualPos(id), max = id === "dual_price" ? 1 : roundLen();
+  for (const [end, x] of [["lo", lo], ["hi", hi]]) {
+    const r = box.querySelector(`input[type=range][data-end="${end}"]`);
+    r.max = max; r.value = x;
+    box.querySelector(`.dual-box[data-end="${end}"]`).value = dualText(id, end, x);
+  }
+  const fill = box.querySelector(".dual-fill");
+  fill.style.left = `${lo / max * 100}%`; fill.style.width = `${Math.max(0, hi - lo) / max * 100}%`;
+}
+// a handle moved (or a price typed) to x: save it in the hidden settings, keeping the other end as it is
+function dualSet(id, end, x) {
+  const d = DUAL[id], [lo, hi] = dualPos(id), max = id === "dual_price" ? 1 : roundLen();
+  x = Math.min(max, Math.max(0, x));
+  if (end === "lo") x = Math.min(x, hi - d.step); else x = Math.max(x, lo + d.step);   // the handles never cross
+  const nlo = end === "lo" ? x : lo, nhi = end === "hi" ? x : hi;
+  if (id === "dual_price") {
+    hid("cond_price").value = nlo <= 0.001 && nhi >= 0.999 ? "off" : "and";
+    if (end === "lo") hid("cond_price_min").value = nlo <= 0.001 ? 0.01 : +nlo.toFixed(2);
+    else hid("cond_price_max").value = nhi >= 0.999 ? 0.99 : +nhi.toFixed(2);
+    if (end === "lo" && !+hid("cond_price_max").value) hid("cond_price_max").value = nhi >= 0.999 ? 0.99 : +nhi.toFixed(2);   // old empty = 0.95
+    if (end === "hi" && !+hid("cond_price_min").value) hid("cond_price_min").value = nlo <= 0.001 ? 0.01 : +nlo.toFixed(2);   // old empty = 0.50
+  } else {
+    hid("cond_time").value = nlo <= 0 && nhi >= max ? "off" : "and";
+    hid("cond_time_sec").value = nlo <= 0 ? 0 : Math.round(max - nlo);
+    hid("cond_time_min_sec").value = nhi >= max ? 0 : Math.round(max - nhi);
+  }
+  dualDraw(id);
+}
+function dualHtml(id) {
+  const d = DUAL[id], ro = d.edit ? "" : " readonly tabindex=\"-1\"";
+  const box = end => `<input class="dual-box" data-dual="${id}" data-end="${end}" autocomplete="off"${ro}${d.edit ? ' inputmode="decimal" title="A price, or any"' : ""}>`;
+  const range = end => `<input type="range" data-dual="${id}" data-end="${end}" min="0" step="${d.step}" aria-label="${esc(d.label)} ${end === "lo" ? "from" : "to"}">`;
+  return `<div class="field dual" data-key="${id}"><label title="${esc(d.help)}">${esc(d.label)}</label>` +
+    `<div class="dual-row">${box("lo")}<div class="dual-track"><div class="dual-fill"></div>${range("lo")}${range("hi")}</div>${box("hi")}` +
+    d.keys.map(k => `<input type="hidden" name="${k}">`).join("") + `</div><div class="help">${esc(d.help)}</div></div>`;
+}
 function fieldHtml(f) {
   let input;
-  if (ONOFF.includes(f.key)) input = `<label class="switch" title="Off: this condition is not used. On: it must be true."><input type="checkbox" name="${f.key}" data-onoff><span class="sw-off">Off</span><span class="sw-on">On</span></label>`;
+  if (f.key === "entry_mode") input = `<label class="switch pick" title="Side: the Side mode picks the side. Move: bet the way the coin moved."><input type="checkbox" name="entry_mode" data-mode><span class="sw-off">Side</span><span class="sw-on">Move</span></label>`;
+  else if (ONOFF.includes(f.key)) input = `<label class="switch" title="Off: this condition is not used. On: it must be true."><input type="checkbox" name="${f.key}" data-onoff><span class="sw-off">Off</span><span class="sw-on">On</span></label>`;
   else if (f.type === "select") input = `<select name="${f.key}">${f.options.map(o => `<option value="${o}">${o}</option>`).join("")}</select>`;
   else if (f.type === "bool") input = `<input type="checkbox" name="${f.key}" style="width:auto">`;
   else input = `<input name="${f.key}" ${f.type === "text" ? "" : 'inputmode="decimal"'} autocomplete="off" placeholder="${PLACEHOLDER[f.key] || ""}">`;
-  const spread = f.key !== "min_price" ? "" : `<div class="field wide" data-key="price_spread"><label title="${esc(SPREAD_HELP)}">Price ± (cents)</label>` +
-    `<div class="spread-row"><input id="spread" type="range" min="1" max="25" step="1" value="5"><b id="spreadVal"></b></div>` +
-    `<div class="help">${esc(SPREAD_HELP)}</div></div>`;
   const rec = f.key in RECOMMEND ? ' <span class="rec-star" title="Has a recommended value (below)">*</span>' : "";
-  return spread + `<div class="field ${WIDE.includes(f.key) ? "wide" : ""}" data-key="${f.key}"><label title="${esc(f.help)}">${esc(f.label)}${rec}</label>${input}${f.key in RECOMMEND ? `<div class="rec" data-rec="${f.key}"></div>` : ""}<div class="help">${esc(f.help)}</div></div>`;
+  return `<div class="field ${WIDE.includes(f.key) ? "wide" : ""}" data-key="${f.key}"><label title="${esc(f.help)}">${esc(f.label)}${rec}</label>${input}${f.key in RECOMMEND ? `<div class="rec" data-rec="${f.key}"></div>` : ""}<div class="help">${esc(f.help)}</div></div>`;
 }
 function buildForm() {
   const form = $("#form");
   if (!current || !schema) { form.innerHTML = '<p class="muted">No bot yet.</p>'; $("#summary").innerHTML = $("#setIdChips").innerHTML = $("#setBotName").textContent = ""; return; }
-  const byKey = Object.fromEntries(schema.fields.map(f => [f.key, f])), used = new Set(GROUPS.flatMap(g => g.keys));
+  const byKey = Object.fromEntries(schema.fields.map(f => [f.key, f])), used = new Set([...GROUPS.flatMap(g => g.keys), ...DUAL_KEYS]);
   const rest = schema.fields.filter(f => !used.has(f.key)).map(f => f.key);
   form.innerHTML = GROUPS.map((g, i) => {
-    const keys = [...g.keys, ...(i === GROUPS.length - 1 ? rest : [])].filter(k => byKey[k]);
+    const keys = [...g.keys, ...(i === GROUPS.length - 1 ? rest : [])].filter(k => byKey[k] || DUAL[k]);
     return `<div class="card tone-${g.tone}"><div class="card-head"><span class="card-ico">${g.icon}</span><span class="card-title">${g.title}</span></div>
-      <div class="card-body">${keys.map(k => fieldHtml(byKey[k])).join("")}</div></div>`;
+      <div class="card-body">${keys.map(k => DUAL[k] ? dualHtml(k) : fieldHtml(byKey[k])).join("")}</div></div>`;
   }).join("");
   form.addEventListener("focusin", e => {   // the floating help opens leftwards near the card's right edge
     const fld = e.target.closest(".card-body .field"); if (!fld) return;
     const box = fld.closest(".card-body").getBoundingClientRect(), r = fld.getBoundingClientRect();
     fld.classList.toggle("help-left", r.left + 240 > box.right);
   });
+  for (const el of form.querySelectorAll("input[type=range][data-dual]")) el.addEventListener("input", () => dualSet(el.dataset.dual, el.dataset.end, +el.value));
+  for (const el of form.querySelectorAll(".dual-box:not([readonly])")) {   // a typed price: exact (not snapped to 0.05)
+    el.addEventListener("change", () => {
+      const t = el.value.trim().toLowerCase(), x = t === "" || t === "any" ? (el.dataset.end === "lo" ? 0 : 1) : parseFloat(t);
+      if (isFinite(x)) dualSet(el.dataset.dual, el.dataset.end, x); else dualDraw(el.dataset.dual);
+      setDirty(true); showFields(); schedulePreview();
+    });
+    el.addEventListener("focus", () => el.select());
+  }
+  $('#form [name="timeframe"]')?.addEventListener("input", () => dualDraw("dual_time"));   // the round's length changed
   for (const el of form.querySelectorAll("input,select")) el.addEventListener("input", () => {
-    if (el.id === "spread") pricesFromSpread(); else if (el.name === "min_price" || el.name === "max_price") spreadFromPrices();
+    if (el.classList.contains("dual-box")) return;      // a typed price counts once it's done (change)
     setDirty(true); showFields(); schedulePreview();
   });
   setDirty(false);
@@ -1190,16 +1278,18 @@ function fillForm(settings) {
   for (const [k, v] of Object.entries(settings)) {
     const el = $(`#form [name="${k}"]`);
     if (!el) continue;
-    if (el.dataset.onoff != null) el.checked = v !== "off";
+    if (el.dataset.mode != null) el.checked = v === "conditions";
+    else if (el.dataset.onoff != null) el.checked = v !== "off";
     else if (el.type === "checkbox") el.checked = !!v; else el.value = v === 0 && ZERO_IS_OFF.includes(k) ? "" : v;
   }
-  spreadFromPrices();
+  for (const id in DUAL) dualDraw(id);
   showFields();
 }
 function formValues() {
   const out = {};
   for (const el of document.querySelectorAll("#form input[name], #form select[name]"))
-    out[el.name] = el.dataset.onoff != null ? (el.checked ? "and" : "off") : el.type === "checkbox" ? el.checked : el.value;
+    out[el.name] = el.dataset.mode != null ? (el.checked ? "conditions" : "side") : el.dataset.onoff != null ? (el.checked ? "and" : "off") : el.type === "checkbox" ? el.checked
+      : el.value.trim() === "" && ZERO_IS_OFF.includes(el.name) ? "0" : el.value;   // empty = 0 (off / no limit), not the default
   return out;
 }
 // settings with a recommended value (from the real-history tests, 2026-11-14), shown under the box with a *
@@ -1227,29 +1317,22 @@ function showFields() {
   const auto = v.entry_mode === "side" && v.sizing !== "percent" && +v.target_steps > 0;   // Steps to survive (side mode only) works out the first bet: its box isn't used then
   $('.field[data-key="target_steps"]')?.classList.toggle("hide", v.entry_mode !== "side" || v.sizing === "percent");
   for (const [k, sizing] of Object.entries(SIZING_ONLY)) $(`.field[data-key="${k}"]`)?.classList.toggle("hide", v.sizing !== sizing || (auto && k !== "multiplier" && k !== "recover_wins"));
-  // each Bet mode shows only its own fields: side = Side mode + Min/Max price + Entry window, conditions = the
-  // Time left / Move / Price rows
-  const m = v.entry_mode, side = m === "side", conds = m === "conditions";
+  // both Bet modes have the Price / Time left / Move rows; side mode also has the Side mode
+  const side = v.entry_mode === "side";
   $('.field[data-key="first_side"]')?.classList.toggle("hide", !side || !SIDE_FIRST.includes(v.side_mode));
   $('.field[data-key="trend_window"]')?.classList.toggle("hide", !side || !TREND_MODES.includes(v.side_mode));
   $('.field[data-key="side_mode"]')?.classList.toggle("hide", !side);   // conditions: they pick, else the leader
-  for (const k of ["min_price", "max_price", "price_spread"]) $(`.field[data-key="${k}"]`)?.classList.toggle("hide", !side);
-  // conditions: each condition's AND/OR box, and its values only while it's on
-  for (const [c, keys] of [["time", ["cond_time_sec", "cond_time_min_sec"]], ["move", ["cond_move_usd"]], ["price", ["cond_price_min", "cond_price_max"]]]) {
-    $(`.field[data-key="cond_${c}"]`)?.classList.toggle("hide", !conds);
-    for (const k of keys) $(`.field[data-key="${k}"]`)?.classList.toggle("hide", !conds || v[`cond_${c}`] === "off");
-  }
-  $('.field[data-key="entry_window_sec"]')?.classList.toggle("hide", conds);
+  $('.field[data-key="cond_move_usd"]')?.classList.toggle("hide", side);   // Move mode: always on (it picks the side)
   $('.field[data-key="paper_balance_usd"]')?.classList.toggle("hide", v.network === "live");
   $('.field[data-key="budget_usd"]')?.classList.toggle("hide", v.network !== "live");   // paper: the Paper balance is the budget
   renderSettingsHead(v);
   for (const body of document.querySelectorAll("#form .card-body")) {   // each card's shown settings fill its rows
-    const shown = [...body.querySelectorAll(":scope > .field:not(.hide)")].filter(f => f.dataset.key !== "price_spread");
+    const shown = [...body.querySelectorAll(":scope > .field:not(.hide)")];
     const width = shown.reduce((w, f) => w + (f.classList.contains("wide") ? 2 : 1), 0);
     body.classList.toggle("fit", width > 0);
     body.closest(".card").classList.toggle("hide", width === 0);   // a card with nothing to show
     // up to 4: one row (a lone setting half the width); more: 2 even rows (Market & money: 3 + 3)
-    const condRows = shown.some(f => f.dataset.key.startsWith("cond_"));   // conditions: 4 columns, a condition per row
+    const condRows = shown.some(f => f.dataset.key.startsWith("cond_") || f.dataset.key.startsWith("dual_"));   // conditions: 4 columns, a condition per row
     body.style.setProperty("--cols", condRows ? 4 : width <= 4 ? Math.max(2, width) : Math.ceil(width / 2));
   }
 }
@@ -1271,7 +1354,7 @@ function renderSettingsHead(v) {
     leader: "leader", up_only: "📈 up only", down_only: "📉 down only", flip_on_loss: "switch on loss", flip_on_win: "switch on win", random: "random",
     trend_random: `random by trend (${v.trend_window})`, trend_follow: `follow trend (${v.trend_window})`}[v.side_mode] || v.side_mode;
   const conds = v.entry_mode === "conditions";
-  const win = conds ? (v.cond_time === "and" ? (n(v.cond_time_min_sec) > 0 ? `${n(v.cond_time_min_sec)}–${n(v.cond_time_sec)} s left` : `≤ ${n(v.cond_time_sec)} s left`) : "whole round") : n(v.entry_window_sec) > 0 ? `first ${n(v.entry_window_sec)} s` : "auto";
+  const win = v.cond_time === "and" ? timeText(v, " ") : "whole round";
   $("#summary").innerHTML = `<div class="chips pairs">` + [
     v.network === "live" ? chip("💼", "Budget", n(v.budget_usd) > 0 ? money(n(v.budget_usd)) : "whole balance", "budget_usd")
       : chip("🧾", "Paper balance", money(n(v.paper_balance_usd)), "paper_balance_usd"),
@@ -1280,10 +1363,9 @@ function renderSettingsHead(v) {
     chip("📐", "Sizing", v.sizing === "percent" ? (n(v.bet_pct) >= 100 ? "all-in" : "percent") : v.sizing === "recover" ? (n(v.recover_wins) > 1 ? `recover · ${n(v.recover_wins)} wins` : "recover") : `×${esc(v.multiplier)}`, "sizing"),
     v.entry_mode === "side" && v.sizing !== "percent" ? chip("🛡️", "Survive", auto ? `${n(v.target_steps)} steps` : "off", "target_steps") : "",
     chip("🛑", "Ladder end", (n(v.max_steps) > 0 ? `${n(v.max_steps)} losses · ` : "") + (v.on_ladder_end === "stop" ? "stop" : "restart"), "on_ladder_end"),
-    conds ? chip("🧩", "Conditions", esc(condText(v)) + (v.cond_price === "off" ? " · no limit" : ""), "cond_time")
-      : chip("💲", "Price", `${n(v.min_price) > 0 ? n(v.min_price).toFixed(2) : "0"}–${n(v.max_price).toFixed(2)}`, "max_price"),
-    conds ? chip("🔁", "Side", "by the conditions, else the leader", "cond_move") : chip("🔁", "Side", esc(sideMode) + (SIDE_FIRST.includes(v.side_mode) && v.side_mode !== "follow_last" && v.side_mode !== "opposite_last" && v.side_mode !== "cheaper" && v.side_mode !== "trend_follow" ? ` · ${v.first_side} first` : ""), "side_mode"),
-    chip("⏱️", "Entry", win, "entry_window_sec"),
+    chip("🧩", "Conditions", esc(condText(v)) + (v.cond_price === "off" ? " · no price limit" : ""), "dual_price"),
+    conds ? chip("🔁", "Side", "by the move", "cond_move_usd") : chip("🔁", "Side", esc(sideMode) + (SIDE_FIRST.includes(v.side_mode) && v.side_mode !== "follow_last" && v.side_mode !== "opposite_last" && v.side_mode !== "cheaper" && v.side_mode !== "trend_follow" ? ` · ${v.first_side} first` : ""), "side_mode"),
+    chip("⏱️", "Entry", win, "dual_time"),
     chip(v.result_wait === "official" ? "⌛" : "⚡", "Result", v.result_wait === "official" ? "official (~3 min)" : "fast (~30 s)", "result_wait"),
   ].join("") + `</div>`;
 }
@@ -1304,7 +1386,7 @@ $("#detailsBtn").onclick = () => setDetails(!$("#setCol").classList.contains("de
 $("#setCol").addEventListener("click", e => {
   const c = e.target.closest(".chip[data-edit]"); if (!c) return;
   setDetails(true);
-  const el = $(`#form [name="${c.dataset.edit}"]`);
+  const el = $(`#form [name="${c.dataset.edit}"]`) || $(`#form .field[data-key="${c.dataset.edit}"] input[type=range]`);   // a slider: its first handle
   if (el) { el.scrollIntoView({block: "center"}); el.focus(); }
 });
 $("#save").onclick = async () => {
@@ -1348,40 +1430,49 @@ function panel(id, title, sum, body) {
   return `<section class="panel ${folded.has(id) ? "folded" : ""}" id="${id}"><h2 data-fold="${id}">${title} <span class="sum">${sum}</span></h2><div class="body">${body}</div></section>`;
 }
 // conditions mode in words, e.g. "≤90s left AND move $10+ AND 0.75–0.95" (every condition that is on)
-function priceRange(lo, hi) {   // empty Price from = 0.50 (the favourite), empty Price to = 0.95
-  return `${(lo > 0 ? lo : 0.5).toFixed(2)}–${(hi > 0 ? hi : 0.95).toFixed(2)}`;
+// Time left's window in words: "180–240s left", "≤90s left", "≥200s left" (empty ≤ = from the start)
+function timeText(v, gap = "") {
+  const lo = +v.cond_time_min_sec || 0, hi = +v.cond_time_sec || 0;
+  return lo && hi ? `${lo}–${hi}${gap}s left` : hi ? `≤${gap}${hi}${gap}s left` : lo ? `≥${gap}${lo}${gap}s left` : "any time";
 }
+function priceRange(lo, hi) {   // 0 (old empty) Price from = 0.50 (the favourite), Price to = 0.95; 0.01 / 0.99 = any
+  const a = lo > 0 ? (lo <= 0.01 ? "any" : lo.toFixed(2)) : "0.50", b = hi > 0 ? (hi >= 0.99 ? "any" : hi.toFixed(2)) : "0.95";
+  return `${a}–${b}`;
+}
+// a condition that counts: on, and Move only in conditions mode (side mode: the Side mode picks the side)
+const condOn = (v, c) => c === "move" ? v.entry_mode === "conditions" : !!v[`cond_${c}`] && v[`cond_${c}`] !== "off";
 function condText(v) {
-  const what = {time: +v.cond_time_min_sec > 0 ? `${+v.cond_time_min_sec}–${+v.cond_time_sec}s left` : `≤${+v.cond_time_sec}s left`, move: `move $${+v.cond_move_usd}+`, price: priceRange(+v.cond_price_min, +v.cond_price_max)};
-  return ["time", "move", "price"].filter(c => v[`cond_${c}`] && v[`cond_${c}`] !== "off").map(c => what[c]).join(" AND ") || "no condition";
+  const what = {time: timeText(v), move: `move $${+v.cond_move_usd}+`, price: priceRange(+v.cond_price_min, +v.cond_price_max)};
+  return ["move", "price", "time"].filter(c => condOn(v, c)).map(c => what[c]).join(" AND ") || "no condition";
 }
 // the same, compact for the Bet mode tile: "≤120s · $1+ · 0.50–0.95" (· = AND)
 function condShort(v) {
-  const what = {time: +v.cond_time_min_sec > 0 ? `${+v.cond_time_min_sec}–${+v.cond_time_sec}s` : `≤${+v.cond_time_sec}s`, move: `$${+v.cond_move_usd}+`, price: priceRange(+v.cond_price_min, +v.cond_price_max)};
-  return ["time", "move", "price"].filter(c => v[`cond_${c}`] && v[`cond_${c}`] !== "off").map(c => what[c]).join(" · ") || "no condition";
+  const what = {time: timeText(v).replace(" left", ""), move: `$${+v.cond_move_usd}+`, price: priceRange(+v.cond_price_min, +v.cond_price_max)};
+  return ["move", "price", "time"].filter(c => condOn(v, c)).map(c => what[c]).join(" · ") || "no condition";
 }
-// the Bet mode tile: which mode and its main setting, e.g. "Conditions ≤90s left AND 0.75–0.95", "Side · random"
+// the Bet mode tile: which mode and its main setting, e.g. "Move $20+ · 0.55–0.75 · 180–240s", "Side random · 0.45–0.55"
 // the Bet mode tile's last line: how bets are sized, e.g. "recover over 2 wins · $2/win", "multiply ×2.2 from $3"
 // the bot page's Bet mode tile: one setting per row, label left, value right (like the Wins / Losses tile's rows)
 function modeRows(v, trend) {
   const rows = [], row = (k, val, title = "") => rows.push(`<span${title ? ` title="${esc(title)}"` : ""}>${k}</span><b>${val}</b>`);
   const side = esc(String(v.side_mode).replace(/_/g, " "));
-  if (v.entry_mode === "conditions") {
-    const what = {time: +v.cond_time_min_sec > 0 ? `${+v.cond_time_min_sec}–${+v.cond_time_sec}s left` : `≤${+v.cond_time_sec}s left`,
+  const condRows = () => {
+    const what = {time: timeText(v),
                   move: `≥ ${money(+v.cond_move_usd)}`, price: priceRange(+v.cond_price_min, +v.cond_price_max)};
     const label = {time: "⏱ Time", move: "📈 Move", price: "💲 Price"};
-    for (const c of ["time", "move", "price"]) {
-      const op = v[`cond_${c}`];
-      if (op && op !== "off") row(label[c], esc(what[c]), condText(v));
+    for (const c of ["move", "price", "time"]) {
+      if (condOn(v, c)) row(label[c], esc(what[c]), condText(v));
     }
-    // no Side row: Conditions mode doesn't use the Side mode setting (it bets the side the conditions allow)
+  };
+  if (v.entry_mode === "conditions") {
+    condRows();   // no Side row: Move mode doesn't use the Side mode setting (it bets the side the conditions allow)
   } else {
     row("🎲 Side", side);
     if (TREND_MODES.includes(v.side_mode)) row("📊 Trend", trend?.up != null
       ? `${(trend.up * 100).toFixed(1)}% <small>Up · ${trend.rounds} rounds · ${esc(v.trend_window)}</small>`
       : `<small>${esc(v.trend_window)} · ${trend ? `only ${trend.rounds} rounds yet` : "at the next bet"}</small>`,
       "How often Up won in the Trend window, as of the last bet");
-    row("💲 Price", `${(+v.min_price).toFixed(2)}–${(+v.max_price).toFixed(2)}`);
+    condRows();
   }
   const n = +v.recover_wins || 1;
   if (v.sizing === "percent") row("💵 Bet size", +v.bet_pct >= 100 ? "all-in" : `${+v.bet_pct}% <small>of budget</small>`);
@@ -1392,8 +1483,9 @@ function modeRows(v, trend) {
 }
 function modeTile(v) {
   const small = t => `<small class="muted" style="font-size:12px;font-weight:400">${t}</small>`;
-  if (v.entry_mode === "conditions") return `Conditions ${small(`<span class="condrow" title="${esc(condText(v))}">${esc(condShort(v))}</span>`)}`;
-  return `Side ${small(esc(String(v.side_mode).replace(/_/g, " ")) + ` · <span style="white-space:nowrap">${(+v.min_price).toFixed(2)}–${(+v.max_price).toFixed(2)}</span>`)}`;
+  if (v.entry_mode === "conditions") return `Move ${small(`<span class="condrow" title="${esc(condText(v))}">${esc(condShort(v))}</span>`)}`;
+  const when = ["move", "price", "time"].some(c => condOn(v, c)) ? ` · <span class="condrow" title="${esc(condText(v))}">${esc(condShort(v))}</span>` : "";
+  return `Side ${small(esc(String(v.side_mode).replace(/_/g, " ")) + when)}`;
 }
 let modeShown = false;                      // the Bet mode tile unblurred (pointer on it, or tapped)
 function render() {
@@ -1437,7 +1529,7 @@ function render() {
         <span title="Average time into the round when the bot bought, over its bets since Reset (open bet included); the small text is the average time left (History's Left)" data-stat="entry">⏳ Avg entry</span><b data-stat="entry">${s.avg_entry ? `${mmss(s.avg_entry.in)} <small>in · ${mmss(s.avg_entry.left)} left</small>` : "–"}</b>
         <span data-stat="ends">💥 Ladder ends</span><b data-stat="ends" class="${s.ladder_ends ? "neg" : "pos"}">${s.ladder_ends || 0}</b>
         <span data-stat="ladder">🪜 Longest ladder</span><b data-stat="ladder">${s.longest || 0} <small>bets</small>${s.cycle_bets ? ` <small class="now">now ${s.cycle_bets}</small>` : ""}</b></div></div>
-      <div class="tile wide blur-tile ${modeShown ? "shown" : ""}" id="modeTile" style="--tone:var(--accent)" title="Hover (or tap) to show the bet mode"><div class="k">🧭 Bet mode</div><div class="v">${s.settings.entry_mode === "conditions" ? "Conditions" : "Side"}</div>${modeRows(s.settings, s.trend)}</div>
+      <div class="tile wide blur-tile ${modeShown ? "shown" : ""}" id="modeTile" style="--tone:var(--accent)" title="Hover (or tap) to show the bet mode"><div class="k">🧭 Bet mode</div><div class="v">${s.settings.entry_mode === "conditions" ? "Move" : "Side"}</div>${modeRows(s.settings, s.trend)}</div>
     </div>
     ${s.network === "live" ? keysPanel(s) : ""}
     ${betPanel(s)}
@@ -1801,16 +1893,23 @@ function cycleMarks(rows, won, closes = () => false, settings = {}) {
   const changes = rows.filter(t => t.event && t.kind === "settings" && RECOVER_RE.test(t.text || ""));
   let n = Math.max(1, +(changes.length ? RECOVER_RE.exec(changes[0].text)[1] : (settings || {}).recover_wins) || 1);
   const marks = new Map();
-  let open = false, left = 0, bets = 0, wins = 0, cyc = 0;
+  let open = false, left = 0, bets = 0, wins = 0, cyc = 0, lastLoss = null;
   for (const t of rows) {
-    if (closes(t)) { open = false; continue; }
+    if (closes(t)) {
+      // a ladder end: the loss just before it was the last bet the bot could pay for; its Step cell shows how many
+      // bets the cycle took (like "*N" on a win that ends one; Recover over 1: the losing streak)
+      if (lastLoss && (t.kind === "ladder_end" || t.event === "ladder_end")) lastLoss.ended = true;
+      open = false; lastLoss = null; continue;
+    }
     if (t.event) { const m = t.kind === "settings" && RECOVER_RE.exec(t.text || ""); if (m) n = Math.max(1, +m[2]); continue; }
     if (!won(t)) {
       if (!open) { open = true; cyc++; bets = wins = 0; }
       left = 0; bets++;
-      marks.set(t, {won: false, end: false, cyc, plain: n === 1});
+      lastLoss = {won: false, end: false, bets, cyc, plain: n === 1};
+      marks.set(t, lastLoss);
       continue;
     }
+    lastLoss = null;
     if (!open) continue;                           // a win with nothing owed: no cycle
     bets++; wins++;
     const l = left || n, end = l <= 1;
@@ -1825,6 +1924,7 @@ function cycleMarks(rows, won, closes = () => false, settings = {}) {
 // cycle's bets, bold), one that ends a plain streak its step in bold; losses and step-1 wins with nothing owed: empty
 function stepTd(t, m) {
   if (!m) return '<td class="num"></td>';
+  if (m.ended) return `<td class="num neg${m.plain ? "" : ` cyc-${m.cyc % 2 ? "a" : "b"}`}" title="The ladder ended here, after ${m.bets} bets in this recovery cycle: the next step didn't fit the budget"><b>🪜${m.bets}</b></td>`;
   if (m.plain) return `<td class="num">${m.won && +t.step > 1 ? `<b>${esc(t.step)}</b>` : ""}</td>`;
   const c = `num cyc-${m.open ? "open" : m.cyc % 2 ? "a" : "b"}`;
   if (!m.won) return `<td class="${c}"${m.open ? ' title="This recovery cycle is still owed"' : ""}></td>`;
@@ -1958,7 +2058,12 @@ async function refresh() {
   if (current) {
     try {
       const first = !status;
-      status = await api(`/api/bots/${current}/status`);
+      const asked = current;
+      const st = await api(`/api/bots/${asked}/status`);
+      settingsSeen[asked] = st.settings;
+      if (asked !== current) return;      // another bot was picked meanwhile: its own refresh is running
+      status = st;
+      $("#form").classList.remove("loading");
       if (first || !formDirty) fillForm(status.settings);
       const typing = document.activeElement?.closest?.("#page") && document.activeElement.matches("input");
       if (!typing) render();   // don't take an input box away while typing in it
@@ -2380,7 +2485,7 @@ function renderStats() {
   schema = await api("/api/schema");
   wireBotOrder();
   await loadBots();
-  buildForm();
+  buildForm(); formFromCache();
   refresh();
 })();
 </script>

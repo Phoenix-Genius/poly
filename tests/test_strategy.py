@@ -2,7 +2,7 @@ import random
 import unittest
 
 from poly_bot.config import BotConfig
-from poly_bot.strategy import (Ladder, base_for_steps, build_ladder, choose_side, cost_of, entry_window,
+from poly_bot.strategy import (Ladder, base_for_steps, build_ladder, buy_cap, choose_side, cost_of, entry_span,
                                fee_per_share, shares_for, steps_that_fit, streak_sizing, walk_asks, with_base)
 
 
@@ -48,10 +48,10 @@ class SizingTest(unittest.TestCase):
         cfg = BotConfig(sizing="recover", base_profit_usd=2.5, max_steps=3)
         self.assertEqual(len(build_ladder(cfg, 0.5, 1e9)), 3)
 
-    def test_entry_window(self):
-        self.assertEqual(entry_window("5m", 0), 100)
-        self.assertEqual(entry_window("1h", 0), 1200)
-        self.assertEqual(entry_window("5m", 45), 45)
+    def test_side_mode_window_by_default(self):
+        """a new side bot bets like before 2026-11-23: the first 100 s of a 5m round, at 0.45-0.55"""
+        cfg = BotConfig(".")
+        self.assertEqual((entry_span(cfg, 300), buy_cap(cfg), cfg.cond_price_min), ((0.0, 100), 0.55, 0.45))
 
 
 class LadderTest(unittest.TestCase):
@@ -131,7 +131,7 @@ class MidStreakLadderTest(unittest.TestCase):
 
 class StepsToSurviveTest(unittest.TestCase):
     def check(self, sizing):
-        cfg = BotConfig(".", sizing=sizing, target_steps=6, max_price=0.6)
+        cfg = BotConfig(".", sizing=sizing, target_steps=6, cond_price_max=0.6)
         base = base_for_steps(cfg, 6, 0.6, 1000)
         self.assertIsNotNone(base)
         self.assertEqual(steps_that_fit(build_ladder(with_base(cfg, base), 0.6, 1000, max_rows=6)), 6)
@@ -145,11 +145,11 @@ class StepsToSurviveTest(unittest.TestCase):
         self.assertGreater(self.check("multiply"), 10)
 
     def test_budget_too_small(self):
-        cfg = BotConfig(".", target_steps=10, max_price=0.6)
+        cfg = BotConfig(".", target_steps=10, cond_price_max=0.6)
         self.assertIsNone(base_for_steps(cfg, 10, 0.6, 20))
 
     def test_streak_keeps_its_base(self):
-        cfg = BotConfig(".", target_steps=5, max_price=0.6)
+        cfg = BotConfig(".", target_steps=5, cond_price_max=0.6)
         first, base = streak_sizing(cfg, 1, 0.0, 300)
         self.assertEqual(streak_sizing(cfg, 3, base, 50)[1], base)        # mid-streak: not recalculated
         self.assertLess(streak_sizing(cfg, 1, base, 150)[1], base)        # a new streak with less money

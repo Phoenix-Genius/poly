@@ -34,7 +34,7 @@ These rules come from the owner (the same as in their `../hyperliquid` project).
 
 A martingale bot for **Polymarket's crypto "Up or Down" rounds** (BTC, ETH, SOL, XRP, DOGE, BNB, HYPE; 5m, 15m, 1h,
 4h, daily) with a local web UI. Each bot bets one side per round; after a loss the next bet is bigger so that one
-win pays back the streak; a win resets to step 1. The ladder is limited by a budget and a max price per share.
+win pays back the streak; a win resets to step 1. The ladder is limited by a budget and a max price per share (Price to).
 
 Networks: **paper** (real rounds, live order books, real results, virtual money) and **live** (real pUSD in the
 owner's Polymarket account through Polymarket's official SDK). Many bots run in one app, each in its own folder.
@@ -197,6 +197,16 @@ The legacy `py-clob-client` is superseded: don't use it.
   files and presets load. Reverses the 2026-11-13 choice of separate modes and the "kept unchanged" below. In
   conditions mode there is no Side mode (both sides pass = the leader) and no Pay at most (Price to is the order's
   limit; empty Price from/to = no limit), all asked by the owner.
+- **Side mode uses the conditions (2026-11-23):** the owner asked "when bet mode - side, price range and entry
+  can be integrate with conditions. right?" and chose the full merge. Min price, Max price and Entry window are
+  gone; side mode has the same Time left / Move / Price rows, and the Side mode's pick must pass them. Old side
+  settings convert in `config.upgrade()` (`side_conditions`) so live side bots bet exactly as before; old files
+  missing a condition key get the old defaults (`OLD_COND_DEFAULTS`). New defaults suit side mode (≥ 200 s left,
+  0.45-0.55, Move off); an empty box on the page saves 0 (off / no limit), not the default. Move is conditions mode only (owner,
+  same day: "when side mode - move option disabled. choose side from move when condition mode"): hidden and ignored
+  in side mode. Then (same day) the Bet mode became a **Side | Move** switch on the page (labels only:
+  `side`/`conditions` stay the saved values), order Move, Price, Time left, and Move mode always uses Move
+  (`cond_move` removed; the owner accepted that 4 old bots with Move off change).
 - **Mixed mode (2026-11-16), next to the separate modes:** the owner asked for conditions instead of modes ("time
   left 90s and move at least $10 and hit 0.75~0.95"), each AND or OR. Built as Bet mode `mixed` with the rule "a side
   passes when every AND is true for it and at least one OR (if any)"; no brackets/nesting (offered, not needed).

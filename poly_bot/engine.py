@@ -7,8 +7,9 @@ Each tick (every poll_interval_sec) does one of:
   ended at least FAST_MARGIN of the price away from the Price To Beat and the market agrees (the winner at
   FAST_MARKET+); the bet is kept in `pending` until Polymarket's official result confirms it, and corrected (ladder,
   balance, History) in the rare case it doesn't.
-- **waiting**: no bet. When a round is running and still inside the entry window, choose the side, size the bet
-  for the current step at the side's best ask, and buy it (never above the max price). One bet per round.
+- **waiting**: no bet. When a round is running and every condition that is on (Move, Price, Time left) is true for
+  a side (side mode: the side the Side mode picked; conditions mode: the leader of the sides that pass), size the
+  bet for the current step at the side's best ask, and buy it (never above Price to). One bet per round.
 
 The ladder and the open bet are saved after every change (state-<network>.json), so a restart picks up where it was,
 including a bet whose round finished while the bot was off.
@@ -26,8 +27,8 @@ from typing import Callable, Optional
 
 from .config import BotConfig, write_json
 from .markets import MarketError, Polymarket
-from .strategy import (Ladder, buy_cap, choose_side, conditions_text, cost_of, entry_span, leader_of, sides_allowed,
-                       shares_for_book, streak_sizing, walk_asks)
+from .strategy import (Ladder, buy_cap, choose_side, conditions_text, cost_of, entry_span, leader_of, side_blocked,
+                       sides_allowed, shares_for_book, streak_sizing, walk_asks)
 from .trades import append_trade, fix_trade
 from .trend import Results
 
@@ -53,6 +54,7 @@ class Bot:
         self.cfg, self.client, self.pm, self.clock = cfg, client, pm, clock
         self.log = log or logging.getLogger("bot")
         self.rng = rng or random.Random()
+        self._picked: dict = {}        # side mode random / trend_random: {round slug: the side picked for it}
         self.ladder = Ladder()
         self.bet: Optional[dict] = None
         self.pending: dict = {}        # fast results waiting for Polymarket's official one: slug -> what was assumed
@@ -244,7 +246,8 @@ class Bot:
     def run(self, stop: threading.Event) -> None:
         self.log.info("Started: %s %s rounds, %s sizing, %s, step %d", self.cfg.coin, self.cfg.timeframe,
                       self.cfg.sizing, f"conditions: {conditions_text(self.cfg)} (pays at most {buy_cap(self.cfg):.2f})"
-                      if self.cfg.conditions_mode else f"side {self.cfg.side_mode}", self.ladder.step)
+                      if self.cfg.conditions_mode else f"side {self.cfg.side_mode}" + (
+                          f" when {conditions_text(self.cfg)}" if self.cfg.conditions() else ""), self.ladder.step)
         while not stop.is_set() and not self.halted:
             try:
                 self.tick()
@@ -583,34 +586,14 @@ class Bot:
             return self._wait(f"Waiting until {fmt_secs(cur.end - cur.start - opens)} are left in {cur.title} "
                               f"(in {fmt_secs(opens - elapsed)})", key=f"early:{cur.slug}")
         if elapsed > window:
-            return self._wait(f"Too late for the current round ({fmt_secs(elapsed)} in, entry window "
-                              f"{fmt_secs(window)}); {later}", key=f"late:{cur.slug}")
+            return self._wait(f"Too late for the current round ({fmt_secs(elapsed)} in, betting ends "
+                              f"{fmt_secs(cur.end - cur.start - window)} before the end); {later}", key=f"late:{cur.slug}")
         if not cur.accepting:
             return self._wait(f"{cur.title} isn't taking orders; {later}", key=f"closed:{cur.slug}")
-        last, cap = None, buy_cap(cfg)
+        cap = buy_cap(cfg)
         prices = self.pm.best_asks(cur)
-        if cfg.conditions_mode:        # the owner's own AND/OR conditions
-            return self._enter_conditions(cur, prices, cap, now, window - elapsed)
-        if cfg.side_mode in ("follow_last", "opposite_last"):
-            found = self.pm.last_result(cfg.coin, cfg.timeframe)
-            last = found[1] if found else None
-        up_share = self._trend_share() if cfg.side_mode in TREND_MODES else None
-        side = choose_side(cfg, self.ladder, last, prices, self.rng, up_share)
-        price = prices.get(side)
-        if price is None or price > cfg.max_price + 1e-9:
-            return self._wait(f"{side.upper()} costs {price if price is not None else 'n/a'}, above the max price "
-                              f"{cfg.max_price:.2f}; waiting (window ends in {fmt_secs(window - elapsed)})",
-                              key=f"price:{cur.slug}:{side}")
-        if price < cfg.min_price - 1e-9:
-            return self._wait(f"{side.upper()} costs {price}, below the min price {cfg.min_price:.2f}; waiting "
-                              f"(window ends in {fmt_secs(window - elapsed)})", key=f"cheap:{cur.slug}:{side}")
-        return self._buy(cur, side, price, cap, last, now, window - elapsed)
-
-    def _enter_conditions(self, cur, prices: dict, cap: float, now: float, window_left: float) -> None:
-        """Bet the side the conditions allow (strategy.sides_allowed); the leader when both are allowed."""
-        cfg, conds = self.cfg, self.cfg.conditions()
         move = beat = None
-        if "move" in conds:
+        if "move" in cfg.conditions():
             feed = getattr(self.pm, "coin_prices", None)
             if feed is None or not feed.available:
                 return self._wait("The Move condition needs the live price feed (the websockets package); it isn't "
@@ -620,6 +603,33 @@ class Bot:
             self.live.update(coin_price=price_now, price_to_beat=beat, twap=exact)
             if price_now is not None and beat is not None:
                 move = price_now - beat
+        if cfg.conditions_mode:        # the conditions pick the side
+            return self._enter_conditions(cur, prices, cap, now, window - elapsed, move, beat)
+        last = None
+        if cfg.side_mode in ("follow_last", "opposite_last"):
+            found = self.pm.last_result(cfg.coin, cfg.timeframe)
+            last = found[1] if found else None
+        side = self._picked.get(cur.slug) if cfg.side_mode in ("random", "trend_random") else None
+        if side is None:               # a coin flip is made once per round, not again at every check
+            up_share = self._trend_share() if cfg.side_mode in TREND_MODES else None
+            side = choose_side(cfg, self.ladder, last, prices, self.rng, up_share)
+            self._picked = {cur.slug: side}
+        why = side_blocked(cfg, side, cur.end - now, move, prices)
+        if why:
+            return self._wait(f"Side mode picked {side.upper()}; waiting: {why} (until "
+                              f"{fmt_secs(cur.end - cur.start - window)} before the end, in "
+                              f"{fmt_secs(window - elapsed)})", key=f"side:{cur.slug}:{side}")
+        price = prices.get(side)
+        if self.cfg.conditions():
+            self.log.info("Conditions met for %s (%s): betting at %.2f%s", side.upper(), conditions_text(cfg), price,
+                          f", {cfg.coin} ${move:+,.2f} from the Price To Beat" if move is not None else "")
+        self._buy(cur, side, price, cap, last, now, window - elapsed)
+        self._keep_beat(cur, beat)
+
+    def _enter_conditions(self, cur, prices: dict, cap: float, now: float, window_left: float,
+                          move: Optional[float], beat: Optional[float]) -> None:
+        """Bet the side the conditions allow (strategy.sides_allowed); the leader when both are allowed."""
+        cfg, conds = self.cfg, self.cfg.conditions()
         sides, why = sides_allowed(cfg, cur.end - now, move, prices)
         if not sides:
             return self._wait(f"Waiting: {why} (checking until 5 s before the end, in {fmt_secs(window_left)})",
@@ -634,6 +644,9 @@ class Bot:
         self.log.info("Conditions met (%s): betting %s at %.2f%s", ", ".join(f"{c} {op.upper()}" for c, op in conds.items()),
                       side.upper(), price, f", {cfg.coin} ${move:+,.2f} from the Price To Beat" if move is not None else "")
         self._buy(cur, side, price, cap, None, now, window_left)
+        self._keep_beat(cur, beat)
+
+    def _keep_beat(self, cur, beat: Optional[float]) -> None:
         if beat is not None and self.bet and self.bet["slug"] == cur.slug:
             self.bet["price_to_beat"] = beat          # shown with the live price while the bet runs
             self.save()

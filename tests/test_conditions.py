@@ -11,20 +11,38 @@ from poly_bot.strategy import buy_cap, conditions_text, entry_span, sides_allowe
 from tests.fakes import Clock, FakePM
 
 
+# the conditions' values before side mode shared them (2026-11-23): these tests were written for them
+OLD = {"cond_time_sec": 90, "cond_time_min_sec": 0, "cond_price_min": 0.0, "cond_price_max": 0.0}
+
+
+class RuleCfg(BotConfig):
+    """For the rule's own tests (strategy.sides_allowed and friends): Move on or off like any condition. A real bot
+    always has Move in conditions mode (the page's Move mode) since 2026-11-23."""
+    def __init__(self, folder=".", cond_move="off", **kw):
+        super().__init__(folder, **kw)
+        self.cond_move = cond_move
+
+    def conditions(self) -> dict:
+        out = super().conditions()
+        if self.cond_move == "off":
+            out.pop("move", None)
+        return out
+
+
 def cfg(**kw):
-    return BotConfig(".", **{"entry_mode": "conditions", "cond_time": "off", "cond_move": "off", "cond_price": "off", **kw})
+    return RuleCfg(".", **{"entry_mode": "conditions", "cond_time": "off", "cond_price": "off", **OLD, **kw})
 
 
 class UpgradeTest(unittest.TestCase):
     def test_old_modes_become_the_same_conditions(self):
         hit = BotConfig(".", entry_mode="hit", hit_price=0.8, hit_max_price=0.0)
-        self.assertEqual((hit.entry_mode, hit.conditions(), hit.cond_price_min, hit.cond_price_max),
-                         ("conditions", {"price": "and"}, 0.8, 0.0))
+        self.assertEqual((hit.entry_mode, hit.conditions(), hit.cond_price_min, hit.cond_price_max),   # + Move since 11-23
+                         ("conditions", {"move": "and", "price": "and"}, 0.8, 0.0))
         time = BotConfig(".", entry_mode="time", time_left_sec=60, time_min_price=0.0, hit_max_price=0.0)
-        self.assertEqual((time.conditions(), time.cond_time_sec), ({"time": "and"}, 60))
+        self.assertEqual((time.conditions(), time.cond_time_sec), ({"move": "and", "time": "and"}, 60))
         lead = BotConfig(".", entry_mode="time", time_left_sec=120, time_min_price=0.6, hit_max_price=0.95)
         self.assertEqual((lead.conditions(), lead.cond_price_min, lead.cond_price_max),
-                         ({"time": "and", "price": "and"}, 0.6, 0.95))
+                         ({"move": "and", "price": "and", "time": "and"}, 0.6, 0.95))
         move = BotConfig(".", entry_mode="move", move_usd=50, hit_max_price=0.0)
         self.assertEqual((move.conditions(), move.cond_move_usd), ({"move": "and"}, 50))
         self.assertEqual(BotConfig(".", entry_mode="mixed", cond_time="and").entry_mode, "conditions")
@@ -106,8 +124,7 @@ class SidesAllowedTest(unittest.TestCase):
         cfg(cond_price="and").validate()
 
     def test_validation(self):
-        with self.assertRaises(ValueError):
-            cfg().validate()                                      # no condition on
+        cfg().validate()                                          # Move alone (always on in Move mode)
         with self.assertRaises(ValueError):
             cfg(cond_price="and", cond_price_min=0.9, cond_price_max=0.8).validate()
         with self.assertRaises(ValueError):
@@ -149,7 +166,7 @@ class ConditionsEngineTest(unittest.TestCase):
         return f
 
     def make(self, **kw):
-        c = BotConfig(self.dir, **{"entry_mode": "conditions", "base_profit_usd": 2.5, "cond_time": "and", "cond_time_sec": 90,
+        c = BotConfig(self.dir, **{**OLD, "entry_mode": "conditions", "base_profit_usd": 2.5, "cond_time": "and", "cond_time_sec": 90,
                                    "cond_move": "and", "cond_move_usd": 10, "cond_price": "and",
                                    "cond_price_min": 0.75, "cond_price_max": 0.95, **kw})
         return Bot(c, PaperClient(c.paper_file, 1000, self.pm), self.pm, clock=self.clock)
@@ -188,13 +205,6 @@ class ConditionsEngineTest(unittest.TestCase):
         bot.tick()
         row = read_trades(bot.cfg.trade_log)[-1]
         self.assertEqual((float(row["beat"]), float(row["coin_at_bet"]), float(row["coin_end"])), (64700.0, 64715.0, 64690.5))
-
-    def test_the_leader_when_both_pass(self):
-        self.pm.prices.update(up=0.41, down=0.6)
-        bot = self.make(cond_move="off", cond_price="off", side_mode="up_only")   # Side mode isn't used
-        self.clock.t += 220
-        bot.tick()
-        self.assertEqual(bot.bet["side"], "down")
 
     def test_entry_on_the_coins_position_then(self):
         from poly_bot.simulate import entry_for

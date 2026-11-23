@@ -98,7 +98,7 @@ class EngineTest(unittest.TestCase):
         self.assertNotEqual(bot.bet["slug"], slug)
 
     def test_too_late_waits_for_next_round(self):
-        bot = self.make(entry_window_sec=60)
+        bot = self.make(cond_time_min_sec=240)             # the first 60 s of a 5m round
         self.clock.t += 120
         bot.tick()
         self.assertIsNone(bot.bet)
@@ -106,37 +106,21 @@ class EngineTest(unittest.TestCase):
 
     def test_price_above_max_waits(self):
         self.pm.prices["up"] = 0.7
-        bot = self.make(max_price=0.6)
+        bot = self.make(cond_price_max=0.6)
         self.clock.t += 5
         bot.tick()
         self.assertIsNone(bot.bet)
-        self.assertIn("above the max price", bot.message)
+        self.assertIn("UP costs 0.7, outside 0.45-0.60", bot.message)
         self.pm.prices["up"] = 0.55
         bot.tick()
         self.assertIsNotNone(bot.bet)
 
-    # the old hit, time and move Bet modes: a bot saved with them is converted to conditions that bet the same
-    def test_old_hit_mode_buys_first_side_to_reach_hit_price(self):
-        self.pm.prices.update(up=0.52, down=0.49)
+    # the old hit, time and move Bet modes: converted to conditions (since 2026-11-23 Move is always one of them)
+    def test_old_hit_mode_is_now_move_and_price(self):
         bot = self.make(entry_mode="hit", hit_price=0.75, hit_max_price=0.80)
-        self.assertEqual((bot.cfg.entry_mode, bot.cfg.conditions()), ("conditions", {"price": "and"}))
-        self.clock.t += 5
-        bot.tick()
-        self.assertIsNone(bot.bet)
-        self.assertIn("no side at 0.75-0.80", bot.message)
-        self.clock.t += 200                         # past the side mode's entry window: the whole round
-        self.pm.prices.update(up=0.24, down=0.77)
-        bot.tick()
-        self.assertIsNotNone(bot.bet, bot.message)
-        self.assertEqual(bot.bet["side"], "down")   # side_mode up_only isn't used
-        self.assertAlmostEqual(bot.bet["price"], 0.77)
-        # recover sizing at 0.77: one win pays the Profit per win after fees
-        win = bot.bet["shares"] - bot.bet["cost"]
-        self.assertGreaterEqual(win, 2.5 - 0.01)
-
-    def test_old_hit_mode_waits_when_price_jumped_past_cap(self):
+        self.assertEqual((bot.cfg.entry_mode, bot.cfg.conditions()), ("conditions", {"move": "and", "price": "and"}))
+        self.move_feed(71600.0, 71540.0)            # $60 above: Up
         self.pm.prices.update(up=0.90, down=0.11)
-        bot = self.make(entry_mode="hit", hit_price=0.75, hit_max_price=0.80)
         self.clock.t += 5
         bot.tick()
         self.assertIsNone(bot.bet)
@@ -144,37 +128,6 @@ class EngineTest(unittest.TestCase):
         self.pm.prices.update(up=0.79, down=0.22)
         bot.tick()
         self.assertEqual(bot.bet["side"], "up")
-
-    def test_old_time_mode_buys_leader_when_time_left(self):
-        self.pm.prices.update(up=0.40, down=0.61)
-        bot = self.make(entry_mode="time", time_left_sec=120)
-        self.clock.t += 60
-        bot.tick()
-        self.assertIsNone(bot.bet)
-        self.assertIn("Waiting until 2m 00s are left", bot.message)
-        self.clock.t += 125                          # 185 s in: 115 s left
-        bot.tick()
-        self.assertEqual(bot.bet["side"], "down")    # the leader; side_mode up_only isn't used
-        self.assertAlmostEqual(bot.bet["price"], 0.61)
-
-    def test_old_time_mode_leader_price_limits(self):
-        self.pm.prices.update(up=0.55, down=0.46)
-        bot = self.make(entry_mode="time", time_left_sec=120, time_min_price=0.60, hit_max_price=0.90)
-        self.clock.t += 185
-        bot.tick()
-        self.assertIsNone(bot.bet)
-        self.assertIn("no side at 0.60-0.90", bot.message)        # the leader below Leader at least
-        self.pm.prices.update(up=0.95, down=0.06)
-        bot.tick()
-        self.assertIn("UP costs 0.95, above Price to 0.90", bot.message)
-        self.pm.prices.update(up=0.70, down=0.31)
-        bot.tick()
-        self.assertEqual(bot.bet["side"], "up")
-        self.clock.t = 1_800_000_300 + 296           # next round, 4 s before its end: too late
-        bot.bet, bot.done_round = None, ""
-        bot.tick()
-        self.assertIsNone(bot.bet)
-        self.assertIn("Too late", bot.message)
 
     def move_feed(self, now: float, beat: float):
         class Feed:
@@ -225,17 +178,17 @@ class EngineTest(unittest.TestCase):
 
     def test_price_below_min_waits(self):
         self.pm.prices["up"] = 0.2
-        bot = self.make(min_price=0.3)
+        bot = self.make(cond_price_min=0.3)
         self.clock.t += 5
         bot.tick()
         self.assertIsNone(bot.bet)
-        self.assertIn("below the min price", bot.message)
+        self.assertIn("UP costs 0.2, outside 0.30-0.55", bot.message)
         self.pm.prices["up"] = 0.45
         bot.tick()
         self.assertIsNotNone(bot.bet)
 
     def test_steps_to_survive(self):
-        bot = self.make(target_steps=5, budget_usd=300, max_price=0.6)
+        bot = self.make(target_steps=5, budget_usd=300, cond_price_max=0.6)
         self.play(bot, "down")                          # step 1 lost
         base = bot.ladder.base
         self.assertGreater(base, 0)
@@ -248,7 +201,7 @@ class EngineTest(unittest.TestCase):
                                - float(bets[1]["cost"]), base, delta=0.05)   # the win earned the worked-out profit
 
     def test_steps_to_survive_too_few_funds(self):
-        bot = self.make(target_steps=12, budget_usd=20, max_price=0.6, on_ladder_end="stop")
+        bot = self.make(target_steps=12, budget_usd=20, cond_price_max=0.6, on_ladder_end="stop")
         self.clock.t += 5
         bot.tick()
         self.assertIsNone(bot.bet)
@@ -392,6 +345,7 @@ class EngineTest(unittest.TestCase):
     def test_steps_to_survive_is_side_mode_only(self):
         bot = self.make(entry_mode="hit", hit_price=0.75, target_steps=5, on_ladder_end="stop")
         self.assertEqual((bot.cfg.target_steps, bot.cfg.survive_steps), (5, 0))     # kept, but not used
+        self.move_feed(71600.0, 71540.0)                                               # Up by $60
         self.pm.prices["up"] = 0.80                                                    # reaches the Hit price
         self.clock.t += 5
         bot.tick()

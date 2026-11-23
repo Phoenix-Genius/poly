@@ -368,7 +368,7 @@ class Controller:
         mode) the same conditions on as AND/OR, each with its bot's settings: what price_gap() measures the replay
         against."""
         def kinds(c: BotConfig) -> tuple:   # conditions mode: the same conditions on (their values may differ)
-            return tuple(sorted(c.conditions().items())) if c.conditions_mode else ()
+            return tuple(sorted(c.conditions().items()))
 
         out = []
         for folder in sorted(p for p in self.folder.parent.iterdir() if (p / "config.json").is_file()):

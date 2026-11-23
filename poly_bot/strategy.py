@@ -39,27 +39,13 @@ def floor2(x: float) -> float:
     return math.floor(round(x * 100, 6)) / 100
 
 
-def entry_window(timeframe: str, setting: int) -> float:
-    """side mode: seconds after a round's start during which the bot may still bet (0 = auto: the first third)."""
-    if setting > 0:
-        return float(setting)
-    return ROUND_SECONDS[timeframe] / 3
-
-
-def mode(cfg) -> str:
-    return getattr(cfg, "entry_mode", "side")
-
-
 def entry_span(cfg, length: float) -> tuple[float, float]:
-    """(open, close): seconds after a round's start between which the bot may bet. side mode: from the start through
-    the Entry window. conditions mode: until 5 s before the end, from Time left before it when Time is an AND."""
-    if mode(cfg) == "conditions":
-        conds = cfg.conditions() if hasattr(cfg, "conditions") else {}
-        ors_alone = getattr(cfg, "cond_join", "and") == "or" and "or" in conds.values()
-        if getattr(cfg, "cond_time", "off") == "and" and not ors_alone:   # an OR alone may pass before Time left
-            return max(0.0, length - cfg.cond_time_sec), length - max(5, time_floor(cfg))
-        return 0.0, length - 5
-    return 0.0, entry_window(cfg.timeframe, cfg.entry_window_sec)
+    """(open, close): seconds after a round's start between which the bot may bet (both Bet modes): until 5 s before
+    the end (or Time left's ≥ s left), from Time left's ≤ s left before it when Time left is on."""
+    if getattr(cfg, "cond_time", "off") != "off":
+        top = cfg.cond_time_sec or length            # ≤ s left empty = from the start
+        return max(0.0, length - top), length - max(5, time_floor(cfg))
+    return 0.0, length - 5
 
 
 def time_floor(cfg) -> int:
@@ -68,28 +54,24 @@ def time_floor(cfg) -> int:
 
 
 def time_text(cfg) -> str:
-    low = time_floor(cfg)
-    return f"time {low}-{cfg.cond_time_sec}s left" if low else f"time <= {cfg.cond_time_sec}s"
+    low, top = time_floor(cfg), cfg.cond_time_sec
+    if not top:
+        return f"time >= {low}s left" if low else "any time"
+    return f"time {low}-{top}s left" if low else f"time <= {top}s"
 
 
 def buy_cap(cfg) -> float:
-    """The most the bot pays per share (the order's limit): Max price (side mode), or Price to (conditions mode;
-    empty or no Price condition: 0.99)."""
-    if mode(cfg) == "conditions":
-        return price_range(cfg)[1] if getattr(cfg, "cond_price", "off") != "off" else 0.99
-    return cfg.max_price
+    """The most the bot pays per share (the order's limit): Price to (empty: 0.95), or 0.99 with Price off."""
+    return price_range(cfg)[1] if getattr(cfg, "cond_price", "off") != "off" else 0.99
 
 
 def plan_price(cfg) -> float:
-    """The price the ladder table assumes, the dearest the bot's settings let it pay: the Max price, or Price to in
-    conditions mode (no limit: Price from if it is dearer than 0.75, else 0.75)."""
-    if mode(cfg) == "conditions":
-        return price_range(cfg)[1] if cfg.cond_price != "off" else 0.75
-    return cfg.max_price
+    """The price the ladder table assumes, the dearest the bot's settings let it pay: Price to (Price off: 0.75)."""
+    return price_range(cfg)[1] if getattr(cfg, "cond_price", "off") != "off" else 0.75
 
 
 def price_range(cfg) -> tuple[float, float]:
-    """conditions mode: the Price condition's (from, to); empty = 0.50 and 0.95. From 0.50 = the favourite only (with
+    """The Price condition's (from, to); empty = 0.50 and 0.95. From 0.50 = the favourite only (with
     no minimum, the losing side at 0.02-0.10 passes whenever the favourite is above Price to, and those bets win
     ~1%); above 0.95 a win pays 5c a share or less."""
     return cfg.cond_price_min or 0.5, cfg.cond_price_max or 0.95
@@ -101,7 +83,7 @@ def price_range_text(cfg) -> str:
 
 
 def conditions_text(cfg) -> str:
-    """conditions mode in words, e.g. "time <= 90s AND move >= $10 AND price 0.75-0.95"."""
+    """The conditions in words, e.g. "time <= 90s AND move >= $10 AND price 0.75-0.95"."""
     parts = []
     for c, op in cfg.conditions().items():
         what = {"time": time_text(cfg), "move": f"move >= ${cfg.cond_move_usd:g}",
@@ -139,7 +121,7 @@ def sides_allowed(cfg, left: float, move: Optional[float], prices: dict) -> tupl
     conds = cfg.conditions()
     if "time" in conds:
         low = time_floor(cfg)
-        ok = low - 1e-9 <= left <= cfg.cond_time_sec + 1e-9
+        ok = low - 1e-9 <= left and (not cfg.cond_time_sec or left <= cfg.cond_time_sec + 1e-9)
         sets["time"] = both if ok else set()
         why["time"] = f"{left:.0f} s left, past the {low} s limit" if left < low - 1e-9 else \
             f"{left:.0f} s left, waiting for {cfg.cond_time_sec} s"
@@ -191,6 +173,31 @@ def sides_allowed(cfg, left: float, move: Optional[float], prices: dict) -> tupl
             return [], f"{dear[-1][1].upper()} costs {dear[-1][0]:.2f}, above Price to {hi:.2f}"
     return [], "the conditions point to different sides (" + ", ".join(
         f"{c} {'/'.join(x.upper() for x in sorted(sets[c])) or '-'}" for c in conds) + ")"
+
+
+def side_blocked(cfg, side: str, left: float, move: Optional[float], prices: dict) -> str:
+    """side mode: why the conditions don't allow `side` (the one the Side mode picked) right now; "" = they do.
+    The same rule as sides_allowed, for one side: every condition that is on must be true for it."""
+    if side in sides_allowed(cfg, left, move, prices)[0]:
+        return ""
+    conds, why = cfg.conditions(), []
+    if "time" in conds:
+        low = time_floor(cfg)
+        if left < low - 1e-9:
+            why.append(f"{left:.0f} s left, past the {low} s limit")
+        elif cfg.cond_time_sec and left > cfg.cond_time_sec + 1e-9:
+            why.append(f"{left:.0f} s left, waiting for {cfg.cond_time_sec} s")
+    if "move" in conds:
+        if move is None:
+            why.append("no live price / Price To Beat yet")
+        elif ("up" if move > 0 else "down") != side or abs(move) < cfg.cond_move_usd - 1e-9:
+            why.append(f"moved ${abs(move):,.2f} {'up' if move >= 0 else 'down'}, {side.upper()} needs "
+                       f"${cfg.cond_move_usd:,.2f} {side}")
+    if "price" in conds:
+        p, (lo, hi) = prices.get(side), price_range(cfg)
+        if p is None or not lo - 1e-9 <= p <= hi + 1e-9:
+            why.append(f"{side.upper()} costs {p if p is not None else 'n/a'}, outside {price_range_text(cfg)}")
+    return "; ".join(why) or f"the conditions don't allow {side.upper()}"
 
 
 @dataclass
