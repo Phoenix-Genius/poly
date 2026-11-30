@@ -16,6 +16,7 @@ SIDE_MODES = ["alternate", "follow_last", "opposite_last", "cheaper", "leader", 
               "flip_on_loss", "flip_on_win", "random", "trend_random", "trend_follow"]
 TREND_WINDOWS = ["month", "30d", "7d", "3d", "1d", "12h", "6h"]
 UNLIMITED = 1e12                   # an unlimited paper bot's budget (Paper balance 0); the page shows it as ∞
+PRICE_ENTRIES = ["any", "from_below", "from_above"]   # strategy.PRICE_ENTRIES: the way into the Price range
 COND_OPS = ["off", "and"]          # conditions are on (and: all must be true) or off; OR was dropped 2026-11-23
 
 # key: (default, type, options-or-None, label, help)
@@ -114,6 +115,14 @@ FIELDS: dict[str, tuple] = {
     "cond_price_max": (0.55, "number", None, "Price to",
                        "The Price condition's highest price per share, e.g. 0.95. Also the most the bot "
                        "ever pays per share (the order's limit, so a fill can't slip above it). Empty = 0.95. Price off = no limit (up to 0.99)."),
+    "cond_price_entry": ("any", "select", PRICE_ENTRIES, "Price entry",
+                         "Which way the side's price must have come into Price from-to. any = it's in the range, "
+                         "however it got there. from_below = it was under the range (0.02 or more below Price from) "
+                         "and rose into it: the side is getting more likely. from_above = it was over the range "
+                         "(0.02 or more above Price to) and fell into it: getting less likely. Each round opens near "
+                         "0.50, so a range under 0.50 is first entered from above and one over 0.50 from below. "
+                         "Watched live on Polymarket's price stream (every change), with the bot's own checks as the "
+                         "backup; after a restart mid-round the way is unknown until the price leaves the range."),
     "cond_time": ("and", "select", COND_OPS, "Time left",
                   "On or off (every condition that is on must be true). True while this many "
                   "seconds or fewer are left in the round (≤ s left). Doesn't pick a side."),

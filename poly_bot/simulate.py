@@ -35,9 +35,8 @@ from types import SimpleNamespace
 from typing import Optional
 
 from .trend import prefix_ups, share, window_start
-from .strategy import (ROUND_SECONDS, buy_cap, choose_side, cost_of, entry_span, fee_per_share, leader_of, sides_allowed,
-                       shares_for,
-                       streak_sizing)
+from .strategy import (ROUND_SECONDS, EntryTracker, buy_cap, choose_side, cost_of, entry_span, fee_per_share,
+                       leader_of, price_entry, price_range, sides_allowed, shares_for, streak_sizing)
 
 MAX_WORK = 1_000_000          # runs x bets per request, so one click can't freeze the app
 SAMPLE_PATHS = 5              # P&L curves returned for the chart
@@ -131,16 +130,31 @@ def _entry_conditions(cfg, rnd: dict, opens: float, closes: float, cap: float,
         return None
     length = rnd["end"] - rnd["start"]
     step = max(COND_STEP, int(length // 300))         # long rounds: about 300 checks
+    tracker = None
+    if price_entry(cfg) != "any":     # Price entry: watch the path from the round's start (seeded at 0.50, like the bot)
+        tracker, (lo, hi) = EntryTracker(), price_range(cfg)
+        tracker.watch_round(SimpleNamespace(up_token="up", down_token="down", start=0.5), 0.5)   # 0 = never
+        t = 0.0
+        while t < opens - 1e-9:
+            up = _price_at(h, t)
+            tracker.note("up", _ask(up), t + 1)
+            tracker.note("down", _ask(1 - up), t + 1)
+            t += step
     prev = None
     t = opens
     while t <= closes + 1e-9:
         up = _price_at(h, t)
         asks = {"up": _ask(up), "down": _ask(1 - up)}
+        entry = None
+        if tracker is not None:
+            tracker.note("up", asks["up"], t + 1)
+            tracker.note("down", asks["down"], t + 1)
+            entry = {x: tracker.came_from(x, lo, hi) for x in ("up", "down")}
         move = None
         if coin and (coin.get("a") or coin.get("c")):   # the 60 s TWAP's move, like the bot (else the close's)
             c = coin.get("a") or coin["c"]
             move = c[min(len(c) - 1, int(t // coin.get("s", 1)))]
-        sides, _ = sides_allowed(cfg, length - t, move, asks)
+        sides, _ = sides_allowed(cfg, length - t, move, asks, entry)
         if want is not None:                            # side mode: only the side the Side mode picked
             sides = [want] if want in sides else []
         if sides:

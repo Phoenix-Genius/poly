@@ -923,7 +923,7 @@ class App:
                  f", a copy of {self.prefix}{src.id}" if src else "")
         return {"id": bot_id, **self.list()}
 
-    BULK_MAX = 40                     # bots one 🧪 Bulk test may make
+    BULK_MAX = 0                      # bots one 🧪 Bulk test may make; 0 = no limit (the page asks above 100)
 
     def bulk_create(self, body: dict) -> dict:
         """🧪 Bulk test: many paper bots in one go, each the base settings (a preset or one of your bots) with its own
@@ -932,7 +932,7 @@ class App:
         plan = body.get("bots")
         if not isinstance(plan, list) or not plan:
             raise ValueError("No bots to make: pick a setting and its values")
-        if len(plan) > self.BULK_MAX:
+        if self.BULK_MAX and len(plan) > self.BULK_MAX:
             raise ValueError(f"{len(plan)} bots is too many for one bulk test (up to {self.BULK_MAX})")
         if self.max_bots and sum(not c.archived for c in self.controllers.values()) + len(plan) > self.max_bots:
             raise ValueError(f"You can have up to {self.max_bots} bots. Archive or delete some to make {len(plan)} more.")

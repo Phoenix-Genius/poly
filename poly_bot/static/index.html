@@ -412,6 +412,7 @@
   .bk-fixed { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px; }
   .bk-fixed .field label { font-size: 11.5px; }
   .bk-fixed .bk-varied { opacity: .45; } .bk-fixed .bk-varied small { color: var(--accent); font-weight: 600; }
+  .bk-tv { padding: 0 5px; margin-left: 4px; font-size: 11px; line-height: 16px; cursor: pointer; background: none; border: 1px solid var(--line); border-radius: 4px; color: inherit; }
   .bk-pair { display: flex; align-items: center; gap: 4px; } .bk-pair > * { min-width: 0; flex: 1; } .bk-pair span { flex: none; }
   .bk-vary { margin-bottom: 8px; } .bk-vhead { display: flex; gap: 6px; } .bk-vhead select { flex: 1; }
   .bk-how { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; font-size: 12px; }
@@ -572,20 +573,19 @@
 <dialog id="usersDlg"><h3 style="margin-top:0">Users</h3><div class="scroll" id="usersTable"></div>
   <form method="dialog" style="margin-top:10px"><button class="btn">Close</button></form></dialog>
 <dialog id="bulkDlg"><form method="dialog" id="bulkForm">
-  <h3 style="margin-top:0">🧪 Bulk test <small class="muted" style="font-weight:400">paper bots that differ in one setting (or two)</small></h3>
+  <h3 style="margin-top:0">🧪 Bulk test <small class="muted" style="font-weight:400">paper bots that differ in one setting or more (every combination)</small></h3>
   <div class="bk-top">
     <div class="field"><label>Start from</label><select name="base"></select>
       <div class="muted bk-help">A preset or one of your bots: fills Fixed below. Always paper, no keys.</div></div>
     <div class="field"><label>Group name</label><input name="group" maxlength="24" placeholder="e.g. Time" required>
-      <div class="muted bk-help">Bots are named "Time 0:00-0:30"…, one group in the list.</div></div>
+      <div class="muted bk-help">Bots are named "Time 0:00-0:30"…, one group in the list (spaces become "-").</div></div>
     <div class="field"><label title="0 = unlimited: money never runs out">Paper balance each ($, 0 = unlimited)</label><input name="paper" type="number" min="0" step="any" value="1000"></div>
     <div class="field bk-start"><label class="bk-check"><input type="checkbox" name="start" checked> Start them now</label></div>
   </div>
   <section class="bk-sec"><h4>📌 Fixed <small class="muted">the same for every bot</small></h4><div class="bk-fixed" id="bkFixed"></div></section>
   <section class="bk-sec"><h4>🔀 Vary <small class="muted">one bot per value</small></h4>
-    <div class="bk-vary" id="bkVary1"></div>
-    <div class="bk-vary" id="bkVary2" hidden></div>
-    <button type="button" class="btn" id="bkAdd2">＋ Vary a second setting (every combination)</button></section>
+    <div id="bkVaries"></div>
+    <button type="button" class="btn" id="bkAdd2">＋ Vary another setting (every combination)</button></section>
   <div class="muted bk-help" id="bkHint"></div>
   <div class="bk-preview scroll" id="bkPreview"></div>
   <div class="actions"><button class="btn primary" value="ok" id="bkCreate">Create</button><button class="btn" value="cancel" formnovalidate>Cancel</button></div>
@@ -809,21 +809,28 @@ function stepPips(step, fits) {
   const n = Math.min(Math.max(fits ?? step, 1), 20);
   return Array.from({length: n}, (_, i) => `<i class="${i + 1 < step ? "on" : i + 1 === step ? "now" : ""}"></i>`).join("");
 }
-// --- grouping: bots whose names start with the same word ("Stallion25-35", "Stallion45-55"; "TT 30", "TT 60") fold
-// into one box, placed where its first bot is in the order. Pinned bots stay on their own at the top; a word only
-// one bot has is no group. The ▤ Group button turns it on or off (kept in this browser).
+// --- grouping: bots whose names start with the same first word (up to the first space; a 🧪 Bulk test's group
+// name, e.g. "(range-side)180 up-only price0.20-0.30") fold into one box, placed where its first bot is in the
+// order. A bot whose first word no other bot has falls back to its leading letters ("Stallion25-35",
+// "Stallion45-55" -> Stallion). Pinned bots stay on their own at the top; a word only one bot has is no group.
+// The ▤ Group button turns it on or off (kept in this browser).
 const store = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
 let groupOn = store("groupBots", true), groupOpen = store("groupOpen", {});
-const groupWord = b => (String(b.name || "").match(/^[A-Za-z]+/) || [""])[0];
+const firstWord = b => String(b.name || "").trim().split(/\s+/)[0] || "";
+const lettersWord = b => (String(b.name || "").match(/^[A-Za-z]+/) || [""])[0];
 function botBlocks() {                     // [[bot], [bot, bot, …] with .key/.word for a group, …] in the list order
-  const count = {};
-  if (groupOn) for (const b of bots) if (!b.pinned && groupWord(b)) { const k = groupWord(b).toLowerCase(); count[k] = (count[k] || 0) + 1; }
+  const list = groupOn ? bots.filter(b => !b.pinned) : [], tally = (f, xs) => xs.reduce((c, b) => { const k = f(b).toLowerCase(); if (k) c[k] = (c[k] || 0) + 1; return c; }, {});
+  const byFirst = tally(firstWord, list.filter(b => /\s/.test(String(b.name || "").trim())));
+  const wordOf = new Map();
+  for (const b of list) if (byFirst[firstWord(b).toLowerCase()] >= 2 && /\s/.test(String(b.name || "").trim())) wordOf.set(b, firstWord(b));
+  const rest = list.filter(b => !wordOf.has(b)), byLetters = tally(lettersWord, rest);
+  for (const b of rest) if (byLetters[lettersWord(b).toLowerCase()] >= 2) wordOf.set(b, lettersWord(b));
   const out = [], seen = {};
   for (const b of bots) {
-    const k = groupOn && !b.pinned ? groupWord(b).toLowerCase() : "";
-    if (!k || count[k] < 2) { out.push([b]); continue; }
+    const w = wordOf.get(b) || "", k = w.toLowerCase();
+    if (!k) { out.push([b]); continue; }
     if (seen[k]) { seen[k].push(b); continue; }
-    const g = [b]; g.key = k; g.word = groupWord(b); seen[k] = g; out.push(g);
+    const g = [b]; g.key = k; g.word = w; seen[k] = g; out.push(g);
   }
   return out;
 }
@@ -1054,16 +1061,23 @@ function bkTimeOf(v, L) {    // [start, end] seconds into the round
 }
 const bkP = x => x <= 0.01 ? "any" : x >= 0.99 ? "any" : (+x).toFixed(2);
 const bkT = (s, L) => s <= 0 ? "begin" : s >= L ? "end" : s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : fmtT(s);
+// Time shown as seconds into the round ("in": begin, 2:00, end) or as time left ("left": start, 3:00 left, end);
+// the ⇄ in Fixed switches, the values stay seconds into the round
+let bkTimeView = localStorage.getItem("bkTimeView") || "left";
+const bkTV = (s, L) => bkTimeView !== "left" || s <= 0 || s >= L ? (s <= 0 && bkTimeView === "left" ? "start" : bkT(s, L)) : `${bkT(L - s, L)} left`;
 const bkTimeOpts = (L, sel, first) => {   // begin, 0:30, 1:00 … end (30 s steps; long rounds: about 60 steps)
   const st = Math.max(30, Math.ceil(L / 60 / 30) * 30), out = [];
   for (let s = 0; s < L; s += st) out.push(s);
   out.push(L);
-  return out.filter(s => first ? s < L : s > 0).map(s => `<option value="${s}"${s === sel ? " selected" : ""}>${bkT(s, L)}</option>`).join("");
+  return out.filter(s => first ? s < L : s > 0).map(s => `<option value="${s}"${s === sel ? " selected" : ""}>${bkTV(s, L)}</option>`).join("");
 };
 // what can be varied, and how its values are made
 const BK_VARY = {
   time: {label: "Time in the round (windows)", group: "Time"},
+  time_top: {label: "Time left: from ≤ s left", group: "Left", num: [60, 240, 60]},
+  time_low: {label: "Time left: until ≥ s left", group: "Until", num: [30, 120, 30]},
   price: {label: "Price range", group: "Price"},
+  cond_price_entry: {label: "Price entry (from below / above)", group: "Entry"},
   cond_move_usd: {label: "Move ≥ $ from beat", group: "Move", num: [10, 50, 10]},
   entry_mode: {label: "Bet mode (Side / Move)", group: "Mode"},
   side_mode: {label: "Side mode", group: "Side"},
@@ -1084,27 +1098,64 @@ const BK_VARY = {
   result_wait: {label: "Result (fast / official)", group: "Result"},
 };
 const BK_NICE = {entry_mode: {side: "Side", conditions: "Move"}};
+const BK_SHORT = {cond_price_entry: {any: "any-entry", from_below: "below", from_above: "above"}};   // in bot names
+// --- Vary and Fixed together: a varied setting that only counts with one value of a Fixed setting sets it (shown
+// locked, "· set by Vary"); the owner's own Fixed value comes back when that Vary block goes. Settings that can't
+// be varied together (Bet mode and Side mode, Bet sizing and Recover over…) are refused with a message.
+const BK_NEEDS = {
+  cond_move_usd: {entry_mode: "conditions"},          // Move ≥ $: only Bet mode Move has it
+  side_mode: {entry_mode: "side"}, target_steps: {entry_mode: "side"},
+  bet_pct: {sizing: "percent"}, start_usd: {sizing: "multiply"}, multiplier: {sizing: "multiply"},
+  base_profit_usd: {sizing: "recover"}, recover_wins: {sizing: "recover"},
+};
+const BK_FIX_LABEL = {entry_mode: "Bet mode", sizing: "Bet sizing"};
+const bkNiceVal = (k, x) => BK_NICE[k]?.[x] || x;
+const bkVaryKeys = () => bkIds().map(i => $(`#bkVary${i} [data-vk]`)?.value).filter(Boolean);
+function bkForced() {                    // {forced: {setting: value}, by: {setting: the varied key}}; throws on a clash
+  const keys = bkVaryKeys(), forced = {}, by = {};
+  for (const k of keys) for (const [f, val] of Object.entries(BK_NEEDS[k] || {})) {
+    if (keys.includes(f))
+      throw new Error(`"${BK_VARY[k].label}" only counts with ${BK_FIX_LABEL[f]} = ${bkNiceVal(f, val)}: don't vary "${BK_VARY[f].label}" with it`);
+    if (f in forced && forced[f] !== val)
+      throw new Error(`"${BK_VARY[by[f]].label}" needs ${BK_FIX_LABEL[f]} = ${bkNiceVal(f, forced[f])} and "${BK_VARY[k].label}" needs ${bkNiceVal(f, val)}: they can't be varied together`);
+    forced[f] = val; by[f] = k;
+  }
+  if (keys.includes("target_steps") && (forced.sizing || bkFixed.sizing) === "percent") {   // Steps to survive: not with percent
+    if (keys.includes("sizing")) throw new Error(`"Steps to survive" doesn't work with percent sizing: don't vary "Bet sizing" with it`);
+    forced.sizing = "recover"; by.sizing = "target_steps";
+  }
+  if (keys.includes("cond_price_entry") && !keys.includes("price") && bkFixed.cond_price === "off")
+    throw new Error(`"Price entry" needs a Price range: set Price in Fixed (not any–any) or vary "Price range" too`);
+  return {forced, by};
+}
+function bkEffective() {                 // Fixed with what Vary sets (a clash: Fixed as it is; the preview says why)
+  try { return {...bkFixed, ...bkForced().forced}; } catch (e) { return bkFixed; }
+}
 // --- Fixed: the base's main settings as controls ---
 function bkFixedHtml() {
-  const v = bkFixed, L = bkLen(), side = v.entry_mode !== "conditions", varied = bkVaried();
+  const v = bkEffective(), L = bkLen(), side = v.entry_mode !== "conditions", varied = bkVaried();
+  let by = {};
+  try { by = bkForced().by; } catch (e) {}
   const sel = (k, opts) => `<select data-fx="${k}">${opts.map(o => `<option value="${o}"${String(v[k]) === String(o) ? " selected" : ""}>${esc(BK_NICE[k]?.[o] || o)}</option>`).join("")}</select>`;
   const num = k => `<input data-fx="${k}" inputmode="decimal" value="${esc(String(v[k] ?? ""))}">`;
-  const box = (k, label, html, show = true) => !show ? "" : `<div class="field${varied.has(k) ? " bk-varied" : ""}"><label>${esc(label)}${varied.has(k) ? ' <small>· varied</small>' : ""}</label>${html}</div>`;
+  const box = (k, label, html, show = true) => !show ? "" : by[k] ? `<div class="field bk-varied" title="Set by Vary: &quot;${esc(BK_VARY[by[k]].label)}&quot; only counts with this"><label>${esc(label)} <small>· set by Vary</small></label>${html.replace(/<(select|input)/g, "<$1 disabled")}</div>`
+    : `<div class="field${varied.has(k) ? " bk-varied" : ""}"><label>${esc(label)}${varied.has(k) ? ' <small>· varied</small>' : ""}${k === "time" ? ` <button type="button" class="bk-tv" data-tv title="Show as ${bkTimeView === "left" ? "time into the round" : "time left"}">⇄</button>` : ""}</label>${html}</div>`;
   const [lo, hi] = bkPriceOf(v), [ta, tb] = bkTimeOf(v, L);
   return [
     box("coin", "Coin", sel("coin", fieldOf("coin").options)),
     box("timeframe", "Round length", sel("timeframe", fieldOf("timeframe").options)),
     box("entry_mode", "Bet mode", sel("entry_mode", ["side", "conditions"])),
-    box("side_mode", "Side mode", sel("side_mode", fieldOf("side_mode").options), side),
-    box("cond_move_usd", "≥ $ from beat", num("cond_move_usd"), !side),
+    box("side_mode", "Side mode", sel("side_mode", fieldOf("side_mode").options), side || varied.has("entry_mode")),
+    box("cond_move_usd", "≥ $ from beat", num("cond_move_usd"), !side || varied.has("entry_mode")),
     box("price", "Price", `<div class="bk-pair"><input data-fx="price_lo" inputmode="decimal" value="${bkP(lo)}" title="A price, or any"><span>–</span><input data-fx="price_hi" inputmode="decimal" value="${bkP(hi)}" title="A price, or any"></div>`),
-    box("time", "Time in the round", `<div class="bk-pair"><select data-fx="time_a">${bkTimeOpts(L, ta, true)}</select><span>–</span><select data-fx="time_b">${bkTimeOpts(L, tb, false)}</select></div>`),
+    box("cond_price_entry", "Price entry", sel("cond_price_entry", fieldOf("cond_price_entry").options), v.cond_price !== "off" || varied.has("price")),
+    box("time", bkTimeView === "left" ? "Time left" : "Time in the round", `<div class="bk-pair"><select data-fx="time_a">${bkTimeOpts(L, ta, true)}</select><span>–</span><select data-fx="time_b">${bkTimeOpts(L, tb, false)}</select></div>`),
     box("sizing", "Bet sizing", sel("sizing", fieldOf("sizing").options)),
-    box("bet_pct", "Bet (% of budget)", num("bet_pct"), v.sizing === "percent"),
-    box("start_usd", "Starting bet ($)", num("start_usd"), v.sizing === "multiply"),
-    box("multiplier", "Multiplier after loss", num("multiplier"), v.sizing === "multiply"),
-    box("base_profit_usd", "Profit per win ($)", num("base_profit_usd"), v.sizing === "recover"),
-    box("recover_wins", "Recover over (wins)", num("recover_wins"), v.sizing === "recover"),
+    box("bet_pct", "Bet (% of budget)", num("bet_pct"), v.sizing === "percent" || varied.has("sizing")),
+    box("start_usd", "Starting bet ($)", num("start_usd"), v.sizing === "multiply" || varied.has("sizing")),
+    box("multiplier", "Multiplier after loss", num("multiplier"), v.sizing === "multiply" || varied.has("sizing")),
+    box("base_profit_usd", "Profit per win ($)", num("base_profit_usd"), v.sizing === "recover" || varied.has("sizing")),
+    box("recover_wins", "Recover over (wins)", num("recover_wins"), v.sizing === "recover" || varied.has("sizing")),
     box("max_steps", "Max losses in a row", `<input data-fx="max_steps" inputmode="decimal" placeholder="no limit" value="${+v.max_steps ? v.max_steps : ""}">`),
     box("on_ladder_end", "When the ladder ends", sel("on_ladder_end", fieldOf("on_ladder_end").options)),
     box("result_wait", "Result", sel("result_wait", fieldOf("result_wait").options)),
@@ -1113,6 +1164,11 @@ function bkFixedHtml() {
 function bkDrawFixed() {
   const el = $("#bkFixed");
   el.innerHTML = bkFixedHtml();
+  el.querySelector("[data-tv]")?.addEventListener("click", () => {
+    bkTimeView = bkTimeView === "left" ? "in" : "left"; localStorage.setItem("bkTimeView", bkTimeView);
+    for (const i of bkIds()) if ($(`#bkVary${i} [data-vk]`)?.value === "time") { $(`#bkVary${i}`).innerHTML = bkVaryHtml(i); bkDrawVary(i, true); }
+    bkDrawFixed(); bulkPreview();
+  });
   for (const c of el.querySelectorAll("[data-fx]")) c.onchange = () => {
     const k = c.dataset.fx, x = c.value.trim(), L = bkLen();
     if (k === "price_lo" || k === "price_hi") {
@@ -1127,7 +1183,7 @@ function bkDrawFixed() {
       Object.assign(bkFixed, bkTimeKeys(a, b, L));
     } else if (k === "timeframe") {           // keep the same window in seconds left; Time windows follow the new length
       bkFixed.timeframe = x;
-      for (const i of [1, 2]) if ($(`#bkVary${i} [data-vk]`)?.value === "time") { $(`#bkVary${i}`).innerHTML = bkVaryHtml(i); bkDrawVary(i, true); }
+      for (const i of bkIds()) if ($(`#bkVary${i} [data-vk]`)?.value === "time") { $(`#bkVary${i}`).innerHTML = bkVaryHtml(i); bkDrawVary(i, true); }
     } else {
       const f = fieldOf(k);
       bkFixed[k] = f && (f.type === "number" || f.type === "int") ? (x === "" ? 0 : +x) : x;
@@ -1135,10 +1191,20 @@ function bkDrawFixed() {
     bkDrawFixed(); bulkPreview();
   };
 }
-// --- Vary: one block per varied setting ---
+// --- Vary: one block per varied setting, as many as wanted (every combination of their values) ---
+let bkNextId = 1;
+const bkIds = () => [...document.querySelectorAll("#bkVaries .bk-vary")].map(el => +el.dataset.i);   // in order
+function bkAddVary() {                     // a new empty block at the end; its id
+  const i = bkNextId++, el = document.createElement("div");
+  el.className = "bk-vary"; el.id = `bkVary${i}`; el.dataset.i = i;
+  $("#bkVaries").append(el);
+  bkDrawVary(i);
+  return i;
+}
 function bkVaryHtml(i) {
   const key = $(`#bkVary${i} [data-vk]`)?.value || "", k = key, d = BK_VARY[k], L = bkLen();
-  const pick = `<select data-vk>${i === 2 ? '<option value="">— pick a second setting —</option>' : '<option value="">— pick a setting —</option>'}${Object.entries(BK_VARY).map(([kk, x]) => `<option value="${kk}"${kk === k ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select>`;
+  const first = bkIds()[0] === i;
+  const pick = `<select data-vk>${!first ? '<option value="">— pick another setting —</option>' : '<option value="">— pick a setting —</option>'}${Object.entries(BK_VARY).map(([kk, x]) => `<option value="${kk}"${kk === k ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select>`;
   let how = "";
   if (k === "time") how = `<label>Windows of</label><select data-v="win">${[30, 60, 90, 120, 180, 300, 600, 900, 1800, 3600].filter(s => s < L).map(s => `<option value="${s}"${s === Math.max(30, Math.ceil(L / 10 / 30) * 30) ? " selected" : ""}>${fmtT(s)}</option>`).join("")}</select>` +
     `<label>from</label><select data-v="a">${bkTimeOpts(L, 0, true)}</select><label>to</label><select data-v="b">${bkTimeOpts(L, L, false)}</select>`;
@@ -1151,7 +1217,7 @@ function bkVaryHtml(i) {
     const opts = k === "entry_mode" ? ["side", "conditions"] : fieldOf(k)?.options || [];
     how = opts.map(o => `<label class="bk-check bk-opt"><input type="checkbox" data-v="opt" value="${o}" checked> ${esc(BK_NICE[k]?.[o] || o)}</label>`).join("");
   }
-  return `<div class="bk-vhead">${pick}${i === 2 ? '<button type="button" class="btn" data-vx title="Don\'t vary a second setting">✕</button>' : ""}</div>` +
+  return `<div class="bk-vhead">${pick}${!first ? '<button type="button" class="btn" data-vx title="Don\'t vary this setting">✕</button>' : ""}</div>` +
     (how ? `<div class="bk-how">${how}</div><div class="bk-chips"></div>` : "");
 }
 function bkDrawVary(i, keep) {
@@ -1159,13 +1225,13 @@ function bkDrawVary(i, keep) {
   if (!keep) box.innerHTML = bkVaryHtml(i);
   const vk = box.querySelector("[data-vk]");
   vk.onchange = () => {
-    if (i === 1 && !$("#bulkForm").group.value.trim() || $("#bulkForm").group.dataset.auto) {   // a group name to start from
-      const g = BK_VARY[$("#bkVary1 [data-vk]").value]?.group || "";
+    if (bkIds()[0] === i && !$("#bulkForm").group.value.trim() || $("#bulkForm").group.dataset.auto) {   // a group name to start from
+      const g = BK_VARY[$(`#bkVary${bkIds()[0]} [data-vk]`).value]?.group || "";
       $("#bulkForm").group.value = g; $("#bulkForm").group.dataset.auto = g ? "1" : "";
     }
     box.innerHTML = bkVaryHtml(i); bkDrawVary(i, true); bkDrawFixed(); bulkPreview();
   };
-  box.querySelector("[data-vx]")?.addEventListener("click", () => { box.hidden = true; box.innerHTML = ""; $("#bkAdd2").hidden = false; bkDrawFixed(); bulkPreview(); });
+  box.querySelector("[data-vx]")?.addEventListener("click", () => { box.remove(); bkDrawFixed(); bulkPreview(); });
   for (const c of box.querySelectorAll("[data-v]")) c.oninput = c.onchange = bulkPreview;
 }
 // the values one Vary block makes: [{label, set}]
@@ -1178,7 +1244,7 @@ function bkValues(i) {
     if (!(b > a)) throw new Error("Time: \"to\" must be after \"from\"");
     for (let s = a; s < b && out.length < 100; s += w) {
       const e = Math.min(b, s + w);
-      out.push({label: `${bkT(s, L)}-${bkT(e, L)}`, set: bkTimeKeys(s, e, L), view: {time: `${bkT(s, L)}–${bkT(e, L)}`}});
+      out.push({label: `${bkT(s, L)}-${bkT(e, L)}`, set: bkTimeKeys(s, e, L), view: {time: `${bkTV(s, L)}–${bkTV(e, L)}`}});
     }
   } else if (k === "price") {
     const w = +val("w").value, lo = parseFloat(val("lo").value), hi = parseFloat(val("hi").value), cap = val("cap").checked;
@@ -1197,36 +1263,63 @@ function bkValues(i) {
       if (!(st > 0) || !isFinite(f) || !isFinite(t) || t < f) throw new Error(`${BK_VARY[k].label}: from ≤ to and a step above 0`);
       xs = []; for (let x = f; x <= t + 1e-9 && xs.length < 100; x += st) xs.push(+x.toFixed(6));
     }
-    xs.forEach(x => out.push({label: String(x), set: {[k]: x}, view: {[k]: String(x)}}));
+    if (k === "time_top" || k === "time_low") {     // seconds left; the other end comes from Fixed's Time
+      const [ta, tb] = bkTimeOf(bkFixed, L), top = ta > 0 ? L - ta : 0, low = tb < L ? L - tb : 0;
+      for (const x of xs) {
+        const t = k === "time_top" ? x : top, lo = k === "time_low" ? x : low;
+        if (x < 0 || x >= L) throw new Error(`Time left: ${x} s isn't inside a ${fmtT(L)} round`);
+        if (t && lo >= t) throw new Error(`Time left: ≥ ${lo} s must be less than ≤ ${t} s (change Time in Fixed)`);
+        if (k === "time_top" && x && x < 10) throw new Error("Time left: ≤ s left must be 10 or more");
+        out.push({label: String(x), set: {cond_time: !t && !lo ? "off" : "and", cond_time_sec: t, cond_time_min_sec: lo},
+          view: {time: `${t ? `${bkT(t, L)} left` : "start"} – ${lo ? `${bkT(lo, L)} left` : "end"}`}});
+      }
+    } else xs.forEach(x => out.push({label: String(x), set: {[k]: x}, view: {[k]: String(x)}}));
   } else {
     for (const c of box.querySelectorAll('[data-v="opt"]:checked'))
-      out.push({label: BK_NICE[k]?.[c.value] || c.value.replace(/_/g, "-"), set: {[k]: c.value}, view: {[k]: BK_NICE[k]?.[c.value] || c.value}});
+      out.push({label: BK_SHORT[k]?.[c.value] || BK_NICE[k]?.[c.value] || c.value.replace(/_/g, "-"), set: {[k]: c.value}, view: {[k]: BK_NICE[k]?.[c.value] || c.value}});
   }
   box.querySelector(".bk-chips").innerHTML = out.map(o => `<span class="bk-chip">${esc(o.label)}</span>`).join("") || '<span class="muted">no values</span>';
   return {key: k, values: out};
 }
 // the settings each Vary key stands for (shown as "varied" in Fixed)
-const BK_COVERS = {time: ["time"], price: ["price"]};
+const BK_COVERS = {time: ["time"], time_top: ["time"], time_low: ["time"], price: ["price"]};
 function bkVaried() {
   const s = new Set();
-  for (const i of [1, 2]) { const k = $(`#bkVary${i}:not([hidden]) [data-vk]`)?.value; if (k) (BK_COVERS[k] || [k]).forEach(x => s.add(x)); }
+  for (const i of bkIds()) { const k = $(`#bkVary${i} [data-vk]`)?.value; if (k) (BK_COVERS[k] || [k]).forEach(x => s.add(x)); }
   return s;
 }
 // the bots to make: [{name, settings, view}]
 function bulkPlan() {
-  const f = $("#bulkForm"), group = f.group.value.trim();
-  const a = bkValues(1), b = bkValues(2);
-  if (!a) return [];
-  if (b && b.key === a.key) throw new Error("Pick two different settings to vary");
+  const f = $("#bulkForm"), group = f.group.value.trim().replace(/\s+/g, "-");   // one word: the list groups by it
+  const vs = bkIds().map(bkValues).filter(Boolean);
+  if (!vs.length) return [];
+  const covers = {};                       // two blocks may not change the same setting (Time windows and Time left)
+  for (const v of vs) for (const c of BK_COVERS[v.key] || [v.key]) {
+    if (covers[c]) throw new Error(`"${BK_VARY[covers[c]].label}" and "${BK_VARY[v.key].label}" both change the same setting: pick different ones`);
+    covers[c] = v.key;
+  }
+  const {forced} = bkForced();             // settings that can't be varied together: say so first
+  const total = vs.reduce((n, v) => n * v.values.length, 1);
+  if (total > BK_PLAN_MAX) throw new Error(`${total.toLocaleString()} combinations: more than ${BK_PLAN_MAX.toLocaleString()}, the most the page works out; use fewer values`);
   const fixed = {};
-  for (const [k, v] of Object.entries(bkFixed)) if (k in FIELDS_KEYS && !["coin", "timeframe", "bot_name", "network", "paper_balance_usd"].includes(k)) fixed[k] = v;
-  const combos = b ? a.values.flatMap(x => b.values.map(y => [x, y])) : a.values.map(x => [x]);
-  return combos.map(parts => ({
-    name: `${group} ${parts[0].label}${parts[1] ? ` ${BK_VARY[b.key].group.toLowerCase()}${parts[1].label}` : ""}`.trim().slice(0, 40),   // "Time 0:30-1:00 move30"
+  const eff = {...bkFixed, ...forced};
+  for (const [k, v] of Object.entries(eff)) if (k in FIELDS_KEYS && !["coin", "timeframe", "bot_name", "network", "paper_balance_usd"].includes(k)) fixed[k] = v;
+  let combos = [[]];
+  for (const v of vs) combos = combos.flatMap(c => v.values.map(x => [...c, x]));
+  const plan = combos.map(parts => ({         // "Time 0:30-1:00 move30 entryfrom-below"
+    name: `${group} ${parts.map((p, j) => (j && /^[\d.]+$/.test(p.label) ? BK_VARY[vs[j].key].group.toLowerCase() : "") + p.label).join(" ")}`.trim(),
     settings: Object.assign({}, fixed, ...parts.map(p => p.set)),
     view: Object.assign({}, ...parts.map(p => p.view)),
   }));
+  const seen = new Set();                  // names are cut at 40 characters: keep them different
+  plan.forEach((p, n) => {
+    if (p.name.length > 40 || seen.has(p.name)) { const tag = ` #${n + 1}`; p.name = p.name.slice(0, 40 - tag.length).trim() + tag; }
+    seen.add(p.name);
+  });
+  return plan;
 }
+const BK_ASK = 100;                      // more bots than this: Create asks first (there is no limit since 2026-11-30)
+const BK_PLAN_MAX = 1000;                  // combinations worked out for the preview at most
 let FIELDS_KEYS = {};
 function bulkPreview() {
   const f = $("#bulkForm"), box = $("#bkPreview"), hint = $("#bkHint");
@@ -1235,11 +1328,11 @@ function bulkPreview() {
   catch (e) { hint.className = "neg bk-help"; hint.textContent = e.message; box.innerHTML = ""; $("#bkCreate").disabled = true; return; }
   const n = plan.length;
   hint.textContent = !n ? "Pick a setting to vary." : !f.group.value.trim() ? "Give the group a name."
-    : `${n} paper bot${n > 1 ? "s" : ""}${n > 40 ? " — too many: 40 at most" : ""}. Each needs many bets (300+) before its results mean much.` +
-      (bkFixed.sizing === "percent" && +bkFixed.bet_pct >= 100 ? " ⚠️ All-in: the first loss ends each bot." : "");
-  $("#bkCreate").disabled = !n || n > 40 || !f.group.value.trim();
+    : `${n} paper bot${n > 1 ? "s" : ""}${n > BK_ASK ? " — a lot: each one checks Polymarket every second" : ""}. Each needs many bets (300+) before its results mean much.` +
+      (bkEffective().sizing === "percent" && +bkFixed.bet_pct >= 100 && !bkVaryKeys().includes("bet_pct") ? " ⚠️ All-in: the first loss ends each bot." : "");
+  $("#bkCreate").disabled = !n || !f.group.value.trim();
   const cols = [...new Set(plan.flatMap(p => Object.keys(p.view)))];
-  const head = {time: "Time in the round", price: "Price"};
+  const head = {time: bkTimeView === "left" ? "Time left" : "Time in the round", price: "Price"};
   box.innerHTML = n ? `<table><tr><th class="l">Bot</th>${cols.map(k => `<th>${esc(head[k] || BK_VARY[k]?.label || k)}</th>`).join("")}</tr>${plan.slice(0, 60).map(p =>
     `<tr><td class="l" data-no-i18n>${esc(p.name)}</td>${cols.map(k => `<td>${esc(p.view[k] ?? "")}</td>`).join("")}</tr>`).join("")}</table>` : "";
 }
@@ -1255,17 +1348,21 @@ async function bulkDlg() {
     try { bulkBase = v.startsWith("preset:") ? {...presets[v.slice(7)]} : (await api(`/api/bots/${v}/status`)).settings || {}; }
     catch (e) { bulkBase = {}; }
     bkFixed = {...Object.fromEntries(schema.fields.map(x => [x.key, x.default])), ...bulkBase};
-    bkDrawFixed(); bkDrawVary(1, true); bulkPreview();
+    bkDrawFixed(); for (const i of bkIds()) bkDrawVary(i, true); bulkPreview();
   };
   f.group.oninput = () => { f.group.dataset.auto = ""; bulkPreview(); };
   f.group.value = ""; f.group.dataset.auto = "1";
-  $("#bkVary1").innerHTML = ""; $("#bkVary1").innerHTML = bkVaryHtml(1); bkDrawVary(1, true);
-  $("#bkVary2").hidden = true; $("#bkVary2").innerHTML = ""; $("#bkAdd2").hidden = false;
-  $("#bkAdd2").onclick = () => { $("#bkVary2").hidden = false; $("#bkAdd2").hidden = true; bkDrawVary(2); bulkPreview(); };
+  $("#bkVaries").innerHTML = ""; bkAddVary();
+  $("#bkAdd2").onclick = () => { bkAddVary(); bulkPreview(); };
   await f.base.onchange();
   $("#bulkDlg").showModal();
 }
 $("#bulkBtn").onclick = () => bulkDlg();
+$("#bkCreate").addEventListener("click", e => {   // a big test: ask first, and keep the dialog open on "no"
+  let n = 0;
+  try { n = bulkPlan().length; } catch (err) { return; }
+  if (n > BK_ASK && !confirm(`Make ${n} paper bots${$("#bulkForm").start.checked ? " and start them" : ""}?`)) e.preventDefault();
+});
 $("#bulkDlg").addEventListener("close", async () => {
   if ($("#bulkDlg").returnValue !== "ok") return;
   const f = $("#bulkForm"), v = f.base.value;
@@ -1274,7 +1371,7 @@ $("#bulkDlg").addEventListener("close", async () => {
     const d = await api("/api/bulk", {preset: v.startsWith("preset:") ? v.slice(7) : "", copy_from: v.startsWith("preset:") ? "" : v,
       coin: bkFixed.coin, timeframe: bkFixed.timeframe, paper_balance_usd: f.paper.value.trim() === "" ? 1000 : +f.paper.value, start: f.start.checked, bots: plan});
     bots = d.bots; archived = d.archived || archived; renderBots();
-    toast(`Made ${d.ids.length} paper bots in the "${f.group.value.trim()}" group${f.start.checked ? " and started them" : ""}` +
+    toast(`Made ${d.ids.length} paper bots in the "${f.group.value.trim().replace(/\s+/g, "-")}" group${f.start.checked ? " and started them" : ""}` +
       (d.errors.length ? `. Couldn't start: ${d.errors.join("; ")}` : ""));
   } catch (e) { toast(e.message); }
 });
@@ -1330,7 +1427,7 @@ const TREND_MODES = ["trend_random", "trend_follow"];
 const GROUPS = [
   {title: "Market & money", icon: "💼", tone: "money", keys: ["bot_name", "network", "paper_balance_usd", "coin", "timeframe", "budget_usd", "stop_profit_usd", "idle_stop_hours"]},
   {title: "Mode & side", icon: "🧭", tone: "dir", keys: ["entry_mode", "side_mode", "trend_window", "first_side",
-    "cond_move_usd", "dual_price", "dual_time"]},   // Side: Side mode, Move: ≥ $ from beat; then a slider row each for Price and Time
+    "cond_move_usd", "dual_price", "cond_price_entry", "dual_time"]},   // Side: Side mode, Move: ≥ $ from beat; then a slider row each for Price and Time
   {title: "Bet size", icon: "🎯", tone: "target", keys: ["sizing", "bet_pct", "base_profit_usd", "start_usd", "target_steps", "recover_wins", "multiplier"]},
   {title: "Loss recovery", icon: "🔁", tone: "recover", keys: ["max_steps", "on_ladder_end"]},
   {title: "Sell (paper)", icon: "💰", tone: "target", keys: ["sell_profit_usd", "sell_tp", "sell_sl", "sell_time_sec", "sell_move_usd"]},   // sells before the round ends when any is true
@@ -1507,6 +1604,7 @@ function showFields() {
   const side = v.entry_mode === "side";
   $('.field[data-key="first_side"]')?.classList.toggle("hide", !side || !SIDE_FIRST.includes(v.side_mode));
   $('.field[data-key="trend_window"]')?.classList.toggle("hide", !side || !TREND_MODES.includes(v.side_mode));
+  $('.field[data-key="cond_price_entry"]')?.classList.toggle("hide", v.cond_price === "off");
   $('.field[data-key="side_mode"]')?.classList.toggle("hide", !side);   // conditions: they pick, else the leader
   $('.field[data-key="cond_move_usd"]')?.classList.toggle("hide", side);   // Move mode: always on (it picks the side)
   $('.field[data-key="paper_balance_usd"]')?.classList.toggle("hide", v.network === "live");
@@ -1630,15 +1728,17 @@ function priceRange(lo, hi) {   // 0 (old empty) Price from = 0.50 (the favourit
   const a = lo > 0 ? (lo <= 0.01 ? "any" : lo.toFixed(2)) : "0.50", b = hi > 0 ? (hi >= 0.99 ? "any" : hi.toFixed(2)) : "0.95";
   return `${a}–${b}`;
 }
+// the Price range with its Price entry, e.g. "0.30–0.40 from above"
+const priceText = v => priceRange(+v.cond_price_min, +v.cond_price_max) + ({from_below: " from below", from_above: " from above"}[v.cond_price_entry] || "");
 // a condition that counts: on, and Move only in conditions mode (side mode: the Side mode picks the side)
 const condOn = (v, c) => c === "move" ? v.entry_mode === "conditions" : !!v[`cond_${c}`] && v[`cond_${c}`] !== "off";
 function condText(v) {
-  const what = {time: timeText(v), move: `move $${+v.cond_move_usd}+`, price: priceRange(+v.cond_price_min, +v.cond_price_max)};
+  const what = {time: timeText(v), move: `move $${+v.cond_move_usd}+`, price: priceText(v)};
   return ["move", "price", "time"].filter(c => condOn(v, c)).map(c => what[c]).join(" AND ") || "no condition";
 }
 // the same, compact for the Bet mode tile: "≤120s · $1+ · 0.50–0.95" (· = AND)
 function condShort(v) {
-  const what = {time: timeText(v).replace(" left", ""), move: `$${+v.cond_move_usd}+`, price: priceRange(+v.cond_price_min, +v.cond_price_max)};
+  const what = {time: timeText(v).replace(" left", ""), move: `$${+v.cond_move_usd}+`, price: priceText(v).replace("from below", "↑").replace("from above", "↓")};
   return ["move", "price", "time"].filter(c => condOn(v, c)).map(c => what[c]).join(" · ") || "no condition";
 }
 // the Bet mode tile: which mode and its main setting, e.g. "Move $20+ · 0.55–0.75 · 180–240s", "Side random · 0.45–0.55"
@@ -1649,7 +1749,7 @@ function modeRows(v, trend) {
   const side = esc(String(v.side_mode).replace(/_/g, " "));
   const condRows = () => {
     const what = {time: timeText(v),
-                  move: `≥ ${money(+v.cond_move_usd)}`, price: priceRange(+v.cond_price_min, +v.cond_price_max)};
+                  move: `≥ ${money(+v.cond_move_usd)}`, price: priceText(v)};
     const label = {time: "⏱ Time", move: "📈 Move", price: "💲 Price"};
     for (const c of ["move", "price", "time"]) {
       if (condOn(v, c)) row(label[c], esc(what[c]), condText(v));

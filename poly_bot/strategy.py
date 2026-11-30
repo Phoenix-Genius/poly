@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import random
+import threading
 from dataclasses import asdict, dataclass, field
 from typing import Optional, Sequence
 
@@ -79,7 +80,80 @@ def price_range(cfg) -> tuple[float, float]:
 
 def price_range_text(cfg) -> str:
     lo, hi = price_range(cfg)
-    return f"{lo:.2f}-{hi:.2f}"
+    return f"{lo:.2f}-{hi:.2f}" + {"from_below": " from below", "from_above": " from above"}.get(price_entry(cfg), "")
+
+
+# --- Price entry: the way a side's price came into the Price range ------------------------------------------------
+PRICE_ENTRIES = ["any", "from_below", "from_above"]
+ENTRY_MARGIN = 0.02             # it must have been this far outside the range (0.28 for 0.30-0.40): no edge jitter
+ENTRY_SEED = 0.50               # every round opens near 0.50 for both sides
+MAX_TOKENS = 2000               # EntryTracker keeps this many tokens at most (oldest dropped)
+
+
+def price_entry(cfg) -> str:
+    """"from_below" / "from_above" when the Price condition is on and asks for a way in, else "any"."""
+    e = getattr(cfg, "cond_price_entry", "any") or "any"
+    return e if e in PRICE_ENTRIES and getattr(cfg, "cond_price", "off") != "off" else "any"
+
+
+class EntryTracker:
+    """Where each outcome token's best ask has been: for every cent 0.01..0.99, the last time the ask was there.
+    That answers "did it come into lo-hi from below or from above?" for any range (the latest of: a cent under
+    lo - ENTRY_MARGIN, a cent over hi + ENTRY_MARGIN), in 99 numbers per token, whatever the round's length.
+    Fed by the market WebSocket (every change, volume.VolumeFeed) and by the bot's own checks (the backup).
+    A round watched from its start is seeded with ENTRY_SEED at the start, so a range below 0.50 entered early is
+    "from above" even when the first prices came late; one first seen mid-round (a restart) isn't: unknown until
+    the price has been outside the range. Thread-safe."""
+
+    def __init__(self):
+        self._seen: dict[str, list] = {}
+        self._lock = threading.Lock()
+
+    def watch_round(self, r, now: float) -> None:
+        """Seed round r's tokens at its start, if it's watched from (about) the start; once per token."""
+        if r is None:
+            return
+        with self._lock:
+            for t in (r.up_token, r.down_token):
+                if t not in self._seen:
+                    while len(self._seen) >= MAX_TOKENS:
+                        self._seen.pop(next(iter(self._seen)))
+                    self._seen[t] = [0.0] * 101
+                    if now <= r.start + 2:
+                        self._seen[t][round(ENTRY_SEED * 100)] = r.start
+
+    def note(self, token: str, ask: Optional[float], when: float) -> None:
+        """The token's best ask was `ask` at `when` (seconds)."""
+        if ask is None or not token:
+            return
+        c = round(float(ask) * 100)
+        if not 1 <= c <= 99:
+            return
+        with self._lock:
+            seen = self._seen.get(token)
+            if seen is None:
+                while len(self._seen) >= MAX_TOKENS:       # without the socket nothing prunes: drop the oldest
+                    self._seen.pop(next(iter(self._seen)))
+                seen = self._seen[token] = [0.0] * 101
+            if when > seen[c]:
+                seen[c] = when
+
+    def came_from(self, token: str, lo: float, hi: float, margin: float = ENTRY_MARGIN) -> Optional[str]:
+        """"below" / "above": the way the ask last came toward lo-hi; None = it hasn't been outside yet."""
+        with self._lock:
+            seen = self._seen.get(token)
+            if not seen:
+                return None
+            below = max(seen[1:max(1, round((lo - margin) * 100))], default=0.0)       # cents < lo - margin
+            above = max(seen[min(100, round((hi + margin) * 100) + 1):100], default=0.0)   # cents > hi + margin
+        if not below and not above:
+            return None
+        return "below" if below > above else "above"
+
+    def forget(self, tokens) -> None:
+        with self._lock:
+            for t in tokens:
+                self._seen.pop(t, None)
 
 
 def conditions_text(cfg) -> str:
@@ -107,14 +181,17 @@ def leader_of(sides: list, prices: dict) -> str:
     return "down" if up is not None and down is not None and down > up else "up"
 
 
-def sides_allowed(cfg, left: float, move: Optional[float], prices: dict) -> tuple[list, str]:
+def sides_allowed(cfg, left: float, move: Optional[float], prices: dict,
+                  entry: Optional[dict] = None) -> tuple[list, str]:
     """conditions mode: (the sides the conditions allow right now, why not when none).
 
     Each condition that is on is true for a set of sides: Time left (both, while `left` <= Time left at most),
     Move (the way the coin moved, while |move| >= Move at least; None = no live price or Price To Beat yet) and
     Price (each side whose best ask is within Price from-to). A side is allowed when every AND condition is true for
     it and, if any condition is OR, at least one OR condition is too (ANDs _ ORs = and); with ANDs _ ORs = or, a side
-    is allowed when one OR condition is true for it, or every AND condition is. buy_cap (Price to) is checked after."""
+    is allowed when one OR condition is true for it, or every AND condition is. buy_cap (Price to) is checked after.
+    Price entry (from below / from above): a side in range also needs `entry[side]` ("below" / "above", from
+    EntryTracker.came_from) to match; None = not known yet, so not allowed."""
     both = {"up", "down"}
     sets: dict[str, set] = {}
     why: dict[str, str] = {}
@@ -133,11 +210,17 @@ def sides_allowed(cfg, left: float, move: Optional[float], prices: dict) -> tupl
             why["move"] = f"moved ${abs(move):,.2f} {'up' if move >= 0 else 'down'}, needs ${cfg.cond_move_usd:,.2f}"
     if "price" in conds:
         lo, hi = price_range(cfg)
-        sets["price"] = {s for s, p in prices.items() if p is not None and lo - 1e-9 <= p <= hi + 1e-9}
+        inside = {s for s, p in prices.items() if p is not None and lo - 1e-9 <= p <= hi + 1e-9}
+        sets["price"], way = inside, price_entry(cfg)
+        if way != "any":
+            sets["price"] = {s for s in inside if (entry or {}).get(s) == way[5:]}
         show = " / ".join(f"{s.upper()} {p:.2f}" for s, p in sorted(prices.items()) if p is not None) or "no prices"
         dear = [(p, s) for s, p in prices.items() if p is not None and p > hi + 1e-9]
-        why["price"] = f"{max(dear)[1].upper()} costs {max(dear)[0]:.2f}, above Price to {hi:.2f}" \
-            if dear and not sets["price"] and lo >= 0.5 else f"no side at {price_range_text(cfg)} ({show})"
+        if inside and not sets["price"]:
+            why["price"] = entry_why(cfg, sorted(inside), entry)
+        else:
+            why["price"] = f"{max(dear)[1].upper()} costs {max(dear)[0]:.2f}, above Price to {hi:.2f}" \
+                if dear and not sets["price"] and lo >= 0.5 else f"no side at {price_range_text(cfg)} ({show})"
     allowed = set(both)
     ands = [c for c, op in conds.items() if op == "and"]
     for c in ands:
@@ -175,10 +258,22 @@ def sides_allowed(cfg, left: float, move: Optional[float], prices: dict) -> tupl
         f"{c} {'/'.join(x.upper() for x in sorted(sets[c])) or '-'}" for c in conds) + ")"
 
 
-def side_blocked(cfg, side: str, left: float, move: Optional[float], prices: dict) -> str:
+def entry_why(cfg, sides, entry: Optional[dict]) -> str:
+    """Why sides in the Price range don't count: they came in the other way, or the way isn't known yet."""
+    lo, hi = price_range(cfg)
+    out = []
+    for s in sides:
+        came = (entry or {}).get(s)
+        how = f"came from {came}" if came else "the way it came in isn't known yet (not seen outside the range)"
+        out.append(f"{s.upper()} is in {lo:.2f}-{hi:.2f}, but {how}; needs {price_entry(cfg).replace('_', ' ')}")
+    return "; ".join(out)
+
+
+def side_blocked(cfg, side: str, left: float, move: Optional[float], prices: dict,
+                 entry: Optional[dict] = None) -> str:
     """side mode: why the conditions don't allow `side` (the one the Side mode picked) right now; "" = they do.
     The same rule as sides_allowed, for one side: every condition that is on must be true for it."""
-    if side in sides_allowed(cfg, left, move, prices)[0]:
+    if side in sides_allowed(cfg, left, move, prices, entry)[0]:
         return ""
     conds, why = cfg.conditions(), []
     if "time" in conds:
@@ -197,6 +292,8 @@ def side_blocked(cfg, side: str, left: float, move: Optional[float], prices: dic
         p, (lo, hi) = prices.get(side), price_range(cfg)
         if p is None or not lo - 1e-9 <= p <= hi + 1e-9:
             why.append(f"{side.upper()} costs {p if p is not None else 'n/a'}, outside {price_range_text(cfg)}")
+        elif price_entry(cfg) != "any" and (entry or {}).get(side) != price_entry(cfg)[5:]:
+            why.append(entry_why(cfg, [side], entry))
     return "; ".join(why) or f"the conditions don't allow {side.upper()}"
 
 

@@ -27,8 +27,9 @@ from typing import Callable, Optional
 
 from .config import UNLIMITED, BotConfig, write_json
 from .markets import MarketError, Polymarket
-from .strategy import (Ladder, buy_cap, choose_side, conditions_text, cost_of, entry_span, leader_of, side_blocked,
-                       sides_allowed, shares_for_book, sell_reason, sells, walk_bids, streak_sizing, walk_asks)
+from .strategy import (EntryTracker, Ladder, buy_cap, choose_side, conditions_text, cost_of, entry_span, leader_of,
+                       price_entry, price_range, side_blocked, sides_allowed, shares_for_book, sell_reason, sells,
+                       walk_bids, streak_sizing, walk_asks)
 from .trades import append_trade, fix_trade
 from .trend import Results
 
@@ -55,6 +56,7 @@ class Bot:
         self.log = log or logging.getLogger("bot")
         self.rng = rng or random.Random()
         self._picked: dict = {}        # side mode random / trend_random: {round slug: the side picked for it}
+        self._entries = EntryTracker()  # Price entry without the shared feed (tests, a market without .volumes)
         self.ladder = Ladder()
         self.bet: Optional[dict] = None
         self.pending: dict = {}        # fast results waiting for Polymarket's official one: slug -> what was assumed
@@ -617,6 +619,10 @@ class Bot:
         if feed:                       # count both rounds' trades from before they start, for the page
             feed.watch(cur)
             feed.watch(nxt)
+        tracker = feed.entries if feed is not None and hasattr(feed, "entries") else self._entries
+        if tracker is self._entries:   # no shared feed: the bot's own checks only
+            tracker.watch_round(cur, now)
+            tracker.watch_round(nxt, now)
         if not cur or cur.slug == self.done_round:
             return self._wait(f"Bet placed for this round; {later}" if cur else f"No round running; {later}",
                               key=f"done:{cur.slug}" if cur else "none")
@@ -632,6 +638,12 @@ class Bot:
             return self._wait(f"{cur.title} isn't taking orders; {later}", key=f"closed:{cur.slug}")
         cap = buy_cap(cfg)
         prices = self.pm.best_asks(cur)
+        entry = None
+        if price_entry(cfg) != "any":  # the way each side came into the Price range (socket + these checks)
+            lo, hi = price_range(cfg)
+            for s, p in prices.items():
+                tracker.note(cur.token(s), p, self.clock())
+            entry = {s: tracker.came_from(cur.token(s), lo, hi) for s in ("up", "down")}
         move = beat = None
         if "move" in cfg.conditions():
             feed = getattr(self.pm, "coin_prices", None)
@@ -644,7 +656,7 @@ class Bot:
             if price_now is not None and beat is not None:
                 move = price_now - beat
         if cfg.conditions_mode:        # the conditions pick the side
-            return self._enter_conditions(cur, prices, cap, now, window - elapsed, move, beat)
+            return self._enter_conditions(cur, prices, cap, now, window - elapsed, move, beat, entry)
         last = None
         if cfg.side_mode in ("follow_last", "opposite_last"):
             found = self.pm.last_result(cfg.coin, cfg.timeframe)
@@ -654,7 +666,7 @@ class Bot:
             up_share = self._trend_share() if cfg.side_mode in TREND_MODES else None
             side = choose_side(cfg, self.ladder, last, prices, self.rng, up_share)
             self._picked = {cur.slug: side}
-        why = side_blocked(cfg, side, cur.end - now, move, prices)
+        why = side_blocked(cfg, side, cur.end - now, move, prices, entry)
         if why:
             return self._wait(f"Side mode picked {side.upper()}; waiting: {why} (until "
                               f"{fmt_secs(cur.end - cur.start - window)} before the end, in "
@@ -667,10 +679,10 @@ class Bot:
         self._keep_beat(cur, beat)
 
     def _enter_conditions(self, cur, prices: dict, cap: float, now: float, window_left: float,
-                          move: Optional[float], beat: Optional[float]) -> None:
+                          move: Optional[float], beat: Optional[float], entry: Optional[dict] = None) -> None:
         """Bet the side the conditions allow (strategy.sides_allowed); the leader when both are allowed."""
         cfg, conds = self.cfg, self.cfg.conditions()
-        sides, why = sides_allowed(cfg, cur.end - now, move, prices)
+        sides, why = sides_allowed(cfg, cur.end - now, move, prices, entry)
         if not sides:
             return self._wait(f"Waiting: {why} (checking until 5 s before the end, in {fmt_secs(window_left)})",
                               key=f"cond:{cur.slug}")

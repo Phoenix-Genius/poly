@@ -6,6 +6,10 @@ pushes every trade as it happens (`last_trade_price`: price and size), so one so
 per round. Rounds are subscribed while they're still upcoming (the bots ask for the current and the next round), so
 the count starts before the round does; a round first seen mid-way (e.g. after an app restart) is marked partial.
 
+The same socket also watches every best-ask change of both sides (`best_bid_ask`, `price_change` and `book`
+messages) into `entries` (strategy.EntryTracker), for the Price entry setting: which way a side's price came into the
+Price range. The bots' own once-a-second checks write there too, as the backup.
+
 Needs the `websockets` package (installed with the live-trading SDK). Without it, volume() returns None and the page
 falls back to Gamma's number.
 """
@@ -16,6 +20,8 @@ import logging
 import threading
 import time
 from typing import Optional
+
+from .strategy import EntryTracker
 
 URL = "wss://ws-subscriptions-clob.polymarket.com/ws/market"
 KEEP_SEC = 3600            # forget a round this long after it ended
@@ -32,6 +38,8 @@ class VolumeFeed:
         self._rounds: dict[str, dict] = {}          # slug -> {"usd", "shares", "trades", "since", "start", "end"}
         self._ws = None
         self._thread: Optional[threading.Thread] = None
+        self.entries = EntryTracker()                # best asks seen per token, for Price entry
+        self._last_ask: dict[str, float] = {}        # token -> the last best ask noted (repeats are skipped)
         try:
             from websockets.sync.client import connect  # noqa: F401
             self.available = True
@@ -40,7 +48,10 @@ class VolumeFeed:
 
     def watch(self, r) -> None:
         """Count round r's trades from now on (no-op when already watched)."""
-        if not self.available or r is None or r.slug in self._rounds:
+        if r is None:
+            return
+        self.entries.watch_round(r, self.clock())
+        if not self.available or r.slug in self._rounds:
             return
         now = self.clock()
         with self._lock:
@@ -73,7 +84,7 @@ class VolumeFeed:
                     with self._lock:
                         tokens = list(self._token_slug)
                         self._ws = ws
-                    ws.send(json.dumps({"assets_ids": tokens, "type": "market"}))
+                    ws.send(json.dumps({"assets_ids": tokens, "type": "market", "custom_feature_enabled": True}))
                     next_ping = time.time() + PING_SEC
                     while True:
                         if time.time() >= next_ping:
@@ -101,9 +112,16 @@ class VolumeFeed:
             data = json.loads(msg)
         except ValueError:
             return
+        now = self.clock()
         with self._lock:
             for ev in data if isinstance(data, list) else [data]:
-                if not isinstance(ev, dict) or ev.get("event_type") != "last_trade_price":
+                if not isinstance(ev, dict):
+                    continue
+                kind = ev.get("event_type")
+                if kind in ("best_bid_ask", "price_change", "book"):
+                    self._note_asks(ev, kind, now)
+                    continue
+                if kind != "last_trade_price":
                     continue
                 v = self._rounds.get(self._token_slug.get(ev.get("asset_id"), ""))
                 if v is None:
@@ -116,12 +134,35 @@ class VolumeFeed:
                 v["usd"] += size * price
                 v["trades"] += 1
 
+    def _note_asks(self, ev: dict, kind: str, now: float) -> None:
+        """Best asks from a price message, into `entries` (only the tokens of watched rounds)."""
+        try:
+            if kind == "price_change":
+                pairs = [(c.get("asset_id"), c.get("best_ask")) for c in ev.get("price_changes") or []]
+            elif kind == "book":
+                asks = [float(a["price"]) for a in ev.get("asks") or []]
+                pairs = [(ev.get("asset_id"), min(asks) if asks else None)]
+            else:
+                pairs = [(ev.get("asset_id"), ev.get("best_ask"))]
+            for token, ask in pairs:
+                if token in self._token_slug and ask not in (None, ""):
+                    ask = float(ask)
+                    if self._last_ask.get(token) != ask:   # only a change matters for the way in: the first time
+                        self._last_ask[token] = ask        # at each cent after leaving is what came_from compares
+                        self.entries.note(token, ask, now)
+        except (KeyError, TypeError, ValueError):
+            pass
+
     def _prune(self) -> None:
         now = self.clock()
         with self._lock:
             old = {s for s, v in self._rounds.items() if now > v["end"] + KEEP_SEC}
             for s in old:
                 del self._rounds[s]
+            gone = [t for t, s in self._token_slug.items() if s in old]
+            self.entries.forget(gone)
+            for t in gone:
+                self._last_ask.pop(t, None)
             self._token_slug = {t: s for t, s in self._token_slug.items() if s not in old}
 
 

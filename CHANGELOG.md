@@ -4,6 +4,97 @@ Every change, newest first. See AGENTS.md for the rules (what / why / how / test
 
 ## [Unreleased]
 
+## [1.4.34] - 2026-11-30
+
+### 🔗 Bulk test: Vary sets the Fixed settings it needs
+- **What:** a varied setting that only counts with one value of a Fixed setting now sets that value and locks it
+  ("· set by Vary"): Move ≥ $ from beat → Bet mode **Move**; Side mode, Steps to survive → Bet mode **Side**;
+  Profit per win, Recover over → Bet sizing **recover**; Starting bet, Multiplier → **multiply**; Bet % → **percent**
+  (Steps to survive also moves percent to recover). Removing that Vary block gives the Fixed value back. Varying Bet
+  mode or Bet sizing shows every Fixed box one of their values uses (Side mode and ≥ $ from beat; every sizing
+  box); varying Price range shows Price entry. Settings that can't be varied together are refused with a message:
+  Bet mode with Side mode or Move, Side mode with Move, Bet sizing with a sizing's own setting, Price entry with no
+  Price range.
+- **Why:** the owner varied Move ≥ $ with Bet mode Side: every Move value made the same bot (side mode has no Move).
+  "if i choose move for vary setting, then fixed mode should be change move and disabled ... plz fix interaction
+  vary settings and fixed settings."
+- **How:** `index.html`: `BK_NEEDS`, `bkForced()` ({forced, by}, throws on a clash), `bkEffective()`; Fixed draws from
+  it (forced boxes disabled) and `bulkPlan()` uses it, checking clashes before the combination count.
+- **Tests:** a throwaway copy in headless Chrome: Price × Price entry × Move made 90 bots all in Move mode with Bet mode
+  locked; removing Move gave Side back unlocked; Side mode + Move, Bet mode + Side mode, Bet sizing + Recover over and
+  Price entry with Price any–any each gave their message; Recover over with Fixed multiply set recover.
+
+### 🧪 Bulk test: vary any number of settings
+- **What:** Vary was one setting plus an optional second. Now **＋ Vary another setting** adds as many as wanted;
+  each extra one has ✕ to remove it. The bots are every combination (e.g. Price range × Price entry × Side mode =
+  2 × 2 × 2 = 8 bots). **No limit** on bots per Bulk test (was 40; the owner asked for 100, then no limit); above 100, Create asks "Make N paper bots?" first and keeps the dialog open on no. Two settings that change the same thing (Time windows
+  and Time left) are refused with a message. Bot names are shorter so 3+ settings fit in 40 characters:
+  "Price 0.30-0.40 below up-only" (a setting's word only before a number, "move30"; Price entry is "below" /
+  "above"); a name that is still too long or the same as another gets "#n" at the end.
+- **Why:** the owner asked "can you make no limit vary bulk?".
+- **How:** `index.html` only. `#bkVaries` holds the blocks; `bkAddVary()` adds one (`bkNextId`), `bkIds()` lists them
+  in order; the first block has no ✕. `bulkPlan()` multiplies every block's values (`BK_PLAN_MAX` 1000 combinations
+  worked out at most), checks `BK_COVERS` overlaps, and names with `BK_SHORT`. `web.App.BULK_MAX` = 0 (no limit; still
+  checked when set); the page's `BK_ASK` (100) is where Create asks first, and `BK_PLAN_MAX` (1000 combinations) guards the
+  browser against a typo.
+- **Tests:** a throwaway copy of the web app in headless Chrome: 3 settings made 8 bots with the right settings and
+  names, a 4th (Time windows) said 80 = too many, a 5th (Time left) was refused as the same setting, ✕ removed
+  blocks, and Create made the 8 bots. A 120-bot plan: Create on, "no" kept the dialog open, "yes" made all 120.
+
+### ↕️ Price entry: from below / from above (live price stream)
+- **What:** a new setting under Price, **Price entry**: `any` (as before), `from_below` (the side's price was under
+  the range and rose into it: getting more likely) or `from_above` (it was over the range and fell into it: getting
+  less likely). The bot page, chips and Bet mode tile show it ("0.30–0.40 from above"; the short text uses ↑ / ↓);
+  the waiting message says why, e.g. "UP is in 0.30-0.40, but came from above; needs from below". 🧪 Bulk test has
+  it in Fixed and as a Vary setting ("Price entry (from below / above)").
+- **Why:** the owner asked for it: bet a range only when the price comes into it from one side. Asked how to detect
+  it and whether Polymarket has a paid fast API (it's free; the delay was our 1 s polling), then chose the WebSocket.
+- **How:** `strategy.EntryTracker` keeps, per outcome token, the last time the best ask was at each cent 0.01-0.99
+  (99 numbers, any round length). `came_from(token, lo, hi)` = whichever was seen later: a cent under
+  lo - `ENTRY_MARGIN` (0.02, so edge jitter like 0.29/0.31 isn't a new entry) or over hi + 0.02. A round watched
+  from its start is seeded with 0.50 at the start (rounds open there), so 0.30-0.40 is "from above" even if the first
+  prices came late; one first seen mid-round (restart) is unknown until the price has been outside the range; unknown
+  = no bet. `volume.VolumeFeed` (the existing market WebSocket, now with `custom_feature_enabled`) feeds every
+  best-ask change from `best_bid_ask` / `price_change` / `book` messages (repeats skipped) into `feed.entries`; the
+  bot's own 1 s checks note their prices too, as the backup (`engine._enter`). `sides_allowed()` / `side_blocked()`
+  take `entry` ({side: "below"/"above"/None}); `entry_why()` words it. `config.py`: `cond_price_entry`
+  (`PRICE_ENTRIES`). `simulate._entry_conditions` runs the same tracker over the replayed path from the round's start
+  (1-minute history, so fast in-and-out moves within a minute aren't seen there). Page: the field sits after Price
+  and hides when Price is off; `priceText()`.
+- **Tests:** new `tests/test_price_entry.py` (14): from above / below and the latest way in counting, edge jitter
+  inside the margin, unknown after a mid-round start, a range around 0.50, forget and the token cap, the rule and its
+  messages, `any` and Price off, a bad value, the feed's three message kinds, two bots (dip under then back up; a late
+  first check seeded at 0.50; started mid-round = unknown) and the replay. All 211 tests pass. Checked live on the
+  BTC 5m round: Up fell 0.49 → 0.26 and came back to 0.35, and the tracker said "from above" then "from below".
+
+### ▤ Groups follow the Bulk test's group name
+- **What:** the bot list now groups bots by the **first word of the name** (up to the first space), which is the
+  🧪 Bulk test's group name. A bot whose first word no other bot has still falls back to its leading letters
+  ("Stallion35-45", "Stallion55-65" -> Stallion). A Bulk group name with spaces becomes one word ("up down" ->
+  "up-down").
+- **Why:** the owner made 14 bulk bots named "(range-side)180 up-only price0.20-0.30"… and they weren't grouped: the
+  old rule took only the leading letters, and this name starts with "(", so there was no word. "time(range-side) …"
+  became "time" and mixed with other "Time …" bots.
+- **How:** `index.html`: `botBlocks()` counts `firstWord()` among bots with a space in the name first, then
+  `lettersWord()` (the old rule) for the rest. `bulkPlan()` and the toast replace spaces in the group name with "-".
+  A bulk test named "Stallion25-35" (bots "Stallion25-35 move1"…) is now its own box, not part of Stallion.
+- **Tests:** `botBlocks()` run in Node on every bot name on the server: both new 14-bot groups form, Stallion,
+  TT, Time and the other groups stay, single bots stay single. Page script syntax checked.
+
+### ⏳ Bulk test: time left
+- **What:** the 🧪 Bulk form's Time can be picked as **time left**. Fixed's Time box has a **⇄** button that
+  switches between "Time left" (start, 4:30 left … 0:30 left, end) and "Time in the round" (begin, 0:30 … end); the
+  choice is remembered in the browser. Vary has two new settings: **Time left: from ≤ s left** (e.g. 60, 120, 180,
+  240: bets from 3:00 left until the end) and **Time left: until ≥ s left** (e.g. 30-120: bets from the start until
+  1:00 left). The other end comes from Fixed's Time. The preview's column shows "3:00 left – end".
+- **Why:** the owner asked for it: there was no way to pick time left, only windows of time into the round.
+- **How:** `index.html` only. `bkTimeView` (localStorage `bkTimeView`, default "left") and `bkTV()` label the time
+  options; `BK_VARY.time_top` / `time_low` set `cond_time` "and", `cond_time_sec` / `cond_time_min_sec`, checking
+  ≥ < ≤ and ≤ ≥ 10 s before the bots are made; `BK_COVERS` marks Fixed's Time as varied for them.
+- **Tests:** a throwaway copy of the web app driven in headless Chrome: the ⇄ switch, both Vary settings (names
+  "Left 180" / "Until 60" and the preview), and Create made bots with `cond_time` "and" and the right seconds.
+  No Python changed; the unit tests are untouched.
+
 ## [1.4.33] - 2026-11-30
 
 ### ∞ Unlimited paper money
