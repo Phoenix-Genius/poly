@@ -162,7 +162,7 @@ ladder end / used up the budget, the longest losing streak, the win rate against
 |---|---|---|
 | `bot_name` | coin + timeframe | Shown in the bot list and log. |
 | `network` | `paper` | `paper` = virtual money. `live` = real pUSD in your Polymarket account (needs keys). |
-| `paper_balance_usd` | 1000 | Virtual USDC; applies on **Reset paper** and on the first run. |
+| `paper_balance_usd` | 1000 | Virtual USDC; applies on **Reset paper** and on the first run. **Empty (or 0) = unlimited**: the money never runs out, so the ladder only ends at Max losses in a row; the balance shows ∞ and History's Balance column is then the profit (it can go below 0). Not with Steps to survive or percent sizing. The 🧪 Bulk form takes 0 too. |
 | `coin` | BTC | BTC, ETH, SOL, XRP, DOGE, BNB, HYPE. |
 | `timeframe` | 5m | 5m, 15m, 1h, 4h or daily (see the table at the top). |
 | `budget_usd` | 0 (= all) | How much the bot may lose. Profits are added, losses taken off. When the next bet costs more than what's left, the ladder ends. |
@@ -183,6 +183,11 @@ ladder end / used up the budget, the longest losing streak, the win rate against
 | `cond_price_min`, `cond_price_max` | 0.45, 0.55 | Price is true for each side whose best ask is in this range; empty `cond_price_min` = 0.50 (the favourite only), empty `cond_price_max` = 0.95. `cond_price_max` is also the order's limit (the most the bot pays per share); Price off = no limit (up to 0.99). |
 | `side_mode` | alternate | `alternate` Up/Down/Up…, `follow_last` = what the last finished round was, `opposite_last` = against it, `cheaper` = the lower-priced side, `leader` = the dearer side, `up_only`, `down_only`, `flip_on_loss`, `flip_on_win`, `random`. |
 | `first_side` | up | The first side for alternate/flip modes, and the fallback when the last result isn't known. |
+| `sell_profit_usd` | 0 (= off) | **Take profit $** (Sell, paper only for now): sell as soon as selling every share now would make at least this many dollars over the bet's cost, after both fees, e.g. 1. |
+| `sell_tp` | 0 (= off) | **Sell (paper only for now):** sell the bet before the round ends when its side's best bid reaches this price, e.g. 0.85. The bot sells as soon as any Sell setting is true, walking the live bids (all or nothing, taker fee paid). A sale with a profit counts as a win for the ladder (back to step 1), without a profit as a loss (step up; the loss is added to what the next win pays back). History shows it as "💰 sold 0.86". The Simulation doesn't model selling yet. |
+| `sell_sl` | 0 (= off) | Stop loss: sell when the side's best bid falls to this price or less, e.g. 0.35. |
+| `sell_time_sec` | 0 (= off) | Sell when this many seconds or fewer are left in the round, at the best bid. |
+| `sell_move_usd` | 0 (= off) | Sell when the coin is this many dollars on the losing side of the Price To Beat (needs the live price feed). |
 | `poll_interval_sec` | 2 | How often the bot checks. |
 | `result_wait` | fast | **Result**: when a bet counts as won or lost, so the bot can bet again. fast = ~10-30 s after the round, once the bot's own 60 s TWAP ended clearly away from the Price To Beat (BTC: ~$5) and the market agrees (0.97+); close rounds wait for the official result, which is checked for every bet and corrects the ladder and History if it ever differs. official = wait for Polymarket's result (~3 min), so after a bet the next one comes in the last ~2 min of the next round. |
 

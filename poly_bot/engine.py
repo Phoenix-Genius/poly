@@ -25,10 +25,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Callable, Optional
 
-from .config import BotConfig, write_json
+from .config import UNLIMITED, BotConfig, write_json
 from .markets import MarketError, Polymarket
 from .strategy import (Ladder, buy_cap, choose_side, conditions_text, cost_of, entry_span, leader_of, side_blocked,
-                       sides_allowed, shares_for_book, streak_sizing, walk_asks)
+                       sides_allowed, shares_for_book, sell_reason, sells, walk_bids, streak_sizing, walk_asks)
 from .trades import append_trade, fix_trade
 from .trend import Results
 
@@ -202,6 +202,8 @@ class Bot:
     # --- numbers -----------------------------------------------------------------------------------------
     def budget_left(self) -> float:
         """What the next bet may cost: the budget plus profit since Reset (capped by the balance)."""
+        if self.cfg.paper_unlimited:
+            return UNLIMITED
         bal = self.client.balance()
         if self.cfg.budget > 0:
             return max(0.0, min(bal, self.cfg.budget + self.ladder.pnl))
@@ -219,6 +221,8 @@ class Bot:
         """The bot's balance as shown: with a Budget, its own money (Budget + profit since Reset, with the open bet
         at what it's worth now, so it moves with the price), so several bots on one account each show only theirs;
         without one, the account's cash plus this bot's open bet at what it's worth now (the cash already paid for it)."""
+        if self.cfg.paper_unlimited:
+            return UNLIMITED
         if self.cfg.budget > 0:
             open_now = self.bet_value() - self.bet["cost"] if self.bet else 0.0
             return max(0.0, self.cfg.budget + self.ladder.pnl + open_now)
@@ -352,6 +356,8 @@ class Bot:
                     self.live["volume"] = {"usd": self.pm.round(bet["slug"]).volume, "partial": True, "lagging": True}
                 except Exception:  # noqa: BLE001 - only shown on the page
                     pass
+            if sells(self.cfg) and hasattr(self.client, "sell"):
+                self._check_sell(bet, now)
             return
         self.phase, self.message = "settling", "Round ended, waiting for Polymarket's result"
         if getattr(self.cfg, "result_wait", "official") == "fast":
@@ -504,11 +510,43 @@ class Bot:
         self._settle(r.result)
         return True
 
+    def _check_sell(self, bet: dict, now: float) -> None:
+        """A Sell condition true: sell every share into the bids now and close the bet (counted by its profit)."""
+        book = self.pm.book(bet["token"])
+        bid = book["bids"][0][0] if book.get("bids") else None
+        self.live["bid"] = bid
+        move = None
+        if bet.get("price_to_beat") and self.live.get("coin_price") is not None:
+            move = self.live["coin_price"] - bet["price_to_beat"]
+        gain = None
+        if getattr(self.cfg, "sell_profit_usd", 0):     # what a sale now would make: walk the bids, both fees
+            f = walk_bids(book.get("bids") or [], bet["shares"], bet.get("fee_rate", 0.07), bet.get("fee_exponent", 1.0))
+            gain = None if f is None else f.cost - bet["cost"]
+            self.live["sell_gain"] = gain
+        why = sell_reason(self.cfg, bet["side"], bet["end"] - now, bid, move, gain)
+        if not why:
+            return
+        fill = self.client.sell(bet["slug"], bet["token"], bet.get("fee_rate", 0.07), bet.get("fee_exponent", 1.0))
+        if fill is None:
+            return self._wait(f"Selling ({why}), but the bids can't take {bet['shares']:.2f} shares; retrying",
+                              key=f"thinsell:{bet['slug']}")
+        self.log.info("SELL %s: %s, %.2f shares at %.3f = $%.2f after the $%.2f fee", bet["title"], why,
+                      fill.shares, fill.avg_price, fill.cost, fill.fee)
+        profit = fill.cost - bet["cost"]
+        self._close(bet, fill.cost, profit > 0, bet["side"] if profit > 0 else ("down" if bet["side"] == "up" else "up"),
+                    sold={"exit": "sold", "sell_price": round(fill.avg_price, 4), "sell_reason": why,
+                          "fee": round(bet["fee"] + fill.fee, 4)})
+
     def _settle(self, result: str, fast: bool = False) -> None:
         bet = self.bet
         payout = self.client.settle(bet["slug"], result, confirmed=not fast) if fast else \
             self.client.settle(bet["slug"], result)
-        won = result == bet["side"]
+        self._close(bet, payout, result == bet["side"], result, fast)
+
+    def _close(self, bet: dict, payout: float, won: bool, result: str, fast: bool = False,
+               sold: Optional[dict] = None) -> None:
+        """The bet is over (paid out after the round, or sold before its end): move the ladder, log it in History.
+        A sale is a win when it made a profit; `result` is then the side (else the other side), how it counted."""
         profit = round(payout - bet["cost"], 6)
         recover = self.cfg.sizing == "recover"
         base = bet.get("base_profit", self.cfg.base_profit_usd) if recover else None
@@ -532,10 +570,12 @@ class Bot:
             "slippage": round(max(0.0, bet["price"] - bet["best_price"]) * bet["shares"], 4)
             if bet.get("best_price") else "",
             "beat": bet.get("price_to_beat") or "", "coin_at_bet": bet.get("coin_at_bet") or self._coin_at(bet) or "",
-            "coin_end": self._coin_end(bet) or "", "result_by": "fast" if fast else "official",
-            "fast_move": bet.get("fast_diff", "") if fast else ""})
-        self.log.info("%s %s: bet %s at %.3f, round went %s%s, %s$%.2f (total %s$%.2f)",
-                      "WIN " if won else "LOSS", bet["title"], bet["side"].upper(), bet["price"], result.upper(),
+            "coin_end": "" if sold else (self._coin_end(bet) or ""),
+            "result_by": "sold" if sold else "fast" if fast else "official",
+            "fast_move": bet.get("fast_diff", "") if fast else "", **(sold or {})})
+        self.log.info("%s %s: bet %s at %.3f, %s%s, %s$%.2f (total %s$%.2f)",
+                      "WIN " if won else "LOSS", bet["title"], bet["side"].upper(), bet["price"],
+                      f"sold at {sold['sell_price']:.3f}" if sold else f"round went {result.upper()}",
                       f" (fast result: our TWAP ${bet.get('fast_diff', 0):+,.2f} from the beat, the market agrees; "
                       f"Polymarket's official result is checked when it comes)" if fast else "",
                       "+" if profit >= 0 else "-", abs(profit), "+" if self.ladder.pnl >= 0 else "-",
@@ -693,6 +733,7 @@ class Bot:
                     "shares": fill.shares, "price": fill.avg_price, "cost": fill.cost, "fee": fill.fee,
                     "start": cur.start, "end": cur.end, "placed": now, "url": cur.url, "best_price": price,
                     "last_result": last, "base_profit": sizing.base_profit_usd,
+                    "fee_rate": cur.fee_rate, "fee_exponent": cur.fee_exponent,
                     "condition_id": getattr(cur, "condition_id", "")}
         feed = getattr(self.pm, "coin_prices", None)
         if feed is not None and getattr(feed, "available", False):   # for History's moves (after the order: no delay)

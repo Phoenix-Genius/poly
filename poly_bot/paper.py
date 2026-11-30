@@ -19,12 +19,13 @@ from typing import Optional
 
 from .config import write_json
 from .markets import Polymarket, Round
-from .strategy import Fill, walk_asks
+from .strategy import DEFAULT_FEE_RATE, Fill, walk_asks, walk_bids
 
 
 class PaperClient:
     def __init__(self, path: Path, start_balance: float, pm: Polymarket):
         self.path, self.pm = Path(path), pm
+        self.unlimited = False            # Paper balance 0: bets never need the balance (it is then the profit)
         self._lock = threading.Lock()
         self.data = {"balance": float(start_balance), "start_balance": float(start_balance), "positions": {}}
         if self.path.exists():
@@ -51,7 +52,7 @@ class PaperClient:
         if fill is None:
             return None
         with self._lock:
-            if fill.cost > self.balance() + 1e-9:
+            if fill.cost > self.balance() + 1e-9 and not self.unlimited:
                 raise ValueError(f"Not enough paper balance: the bet costs ${fill.cost:.2f}, "
                                  f"the balance is ${self.balance():.2f}")
             self.data["balance"] = round(self.balance() - fill.cost, 6)
@@ -59,6 +60,21 @@ class PaperClient:
                                                              "end": r.end, "time": time.time()})
             pos["shares"] = round(pos["shares"] + fill.shares, 6)
             pos["cost"] = round(pos["cost"] + fill.cost, 6)
+            self._save()
+        return fill
+
+    def sell(self, slug: str, token: str, rate: float = DEFAULT_FEE_RATE, exponent: float = 1.0) -> Optional[Fill]:
+        """Sell the whole position in round `slug` into the live bids (all or nothing); None when the bids are too
+        thin. The proceeds after the taker fee go to the balance and the position is closed."""
+        pos = self.data["positions"].get(slug)
+        if not pos:
+            return None
+        fill = walk_bids(self.pm.book(token)["bids"], pos["shares"], rate, exponent)
+        if fill is None:
+            return None
+        with self._lock:
+            self.data["positions"].pop(slug, None)
+            self.data["balance"] = round(self.balance() + fill.cost, 6)
             self._save()
         return fill
 
@@ -84,7 +100,8 @@ class PaperClient:
         ladder stay (start 1000, balance 1041.93, new start 10000 -> balance 10041.93). Returns the new balance."""
         with self._lock:
             old = float(self.data.get("start_balance", self.data.get("balance", 0.0)))
-            self.data["balance"] = max(0.0, float(self.data.get("balance", 0.0)) + float(start) - old)
+            bal = float(self.data.get("balance", 0.0)) + float(start) - old
+            self.data["balance"] = bal if self.unlimited or start <= 0 else max(0.0, bal)
             self.data["start_balance"] = float(start)
             self._save()
             return self.data["balance"]

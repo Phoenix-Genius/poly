@@ -207,6 +207,10 @@ The legacy `py-clob-client` is superseded: don't use it.
   in side mode. Then (same day) the Bet mode became a **Side | Move** switch on the page (labels only:
   `side`/`conditions` stay the saved values), order Move, Price, Time left, and Move mode always uses Move
   (`cond_move` removed; the owner accepted that 4 old bots with Move off change).
+- **Selling (2026-11-24):** the owner: "buy with conditions and amount and it can sell with conditions". Chose all
+  four sell conditions (take profit, stop loss, time left, move against; any one true sells), a sale counted **by its
+  profit** for the ladder, and **paper first** (live selling to be added after it's proven; `validate()` refuses Sell
+  settings on a live bot). A sold row's `result` is how it counted, `exit` = "sold"; tools skip it for edge.
 - **Mixed mode (2026-11-16), next to the separate modes:** the owner asked for conditions instead of modes ("time
   left 90s and move at least $10 and hit 0.75~0.95"), each AND or OR. Built as Bet mode `mixed` with the rule "a side
   passes when every AND is true for it and at least one OR (if any)"; no brackets/nesting (offered, not needed).

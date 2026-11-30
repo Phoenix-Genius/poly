@@ -23,7 +23,7 @@ from typing import Optional
 
 from . import __version__
 from .clock import use_jst_in_logs
-from .config import COINS, FIELDS, TIMEFRAMES, BotConfig, load_config, save_settings, upgrade, write_json
+from .config import COINS, FIELDS, TIMEFRAMES, UNLIMITED, BotConfig, load_config, save_settings, upgrade, write_json
 from .engine import Bot, fmt_secs
 from .instance import PROFILES_DIR, ROOT, AlreadyRunning, acquire_lock, bot_ids, free_bot_id, slug
 from .markets import MarketError, Polymarket
@@ -121,6 +121,7 @@ class Controller:
             client = LiveClient(self.folder, self.pm, logger=self.log)
         else:
             client = PaperClient(cfg.paper_file, cfg.paper_balance_usd, self.pm)
+            client.unlimited = cfg.paper_unlimited
         return Bot(cfg, client, self.pm, self.log)
 
     def wallet(self) -> Optional[float]:
@@ -260,8 +261,9 @@ class Controller:
         self.bot.client.reset(self.cfg.paper_balance_usd)
         self.bot.bet = None
         self.bot.reset()
-        self.log.info("Paper account reset to $%.2f", self.cfg.paper_balance_usd)
-        append_event(self.folder, "paper_reset", f"Reset paper: balance ${self.cfg.paper_balance_usd:,.2f}, "
+        bal_txt = "unlimited" if self.cfg.paper_unlimited else f"${self.cfg.paper_balance_usd:,.2f}"
+        self.log.info("Paper account reset to %s", bal_txt)
+        append_event(self.folder, "paper_reset", f"Reset paper: balance {bal_txt}, "
                                                  f"fresh ladder at step 1")
         return self.status()
 
@@ -286,7 +288,10 @@ class Controller:
         else:
             if cfg.is_paper and cfg.paper_balance_usd != self.cfg.paper_balance_usd:
                 bal = self.bot.client.set_start(cfg.paper_balance_usd)
-                self.log.info("Paper balance set to $%.2f: balance now $%.2f (profit kept)", cfg.paper_balance_usd, bal)
+                self.log.info("Paper balance set to %s: balance now $%.2f (profit kept)", "unlimited"
+                              if cfg.paper_unlimited else f"${cfg.paper_balance_usd:.2f}", bal)
+            if cfg.is_paper:
+                self.bot.client.unlimited = cfg.paper_unlimited
             self.bot.cfg = cfg   # the loop reads cfg every tick, so a running bot uses the new settings at once
         self.log.info("Settings saved")
         return self.status()
@@ -417,6 +422,8 @@ class Controller:
         return view
 
     def _budget(self, cfg: BotConfig) -> float:
+        if cfg.paper_unlimited:
+            return UNLIMITED
         bal = (self.wallet() or 0.0) + (self.bot.bet["cost"] if self.bot.bet else 0.0)
         if cfg.budget > 0:
             return max(0.0, min(bal, cfg.budget + self.bot.ladder.pnl))
@@ -943,7 +950,9 @@ class App:
         if coin not in COINS or tf not in TIMEFRAMES:
             raise ValueError("Pick a coin and a round length")
         self.pm.series_id(coin, tf)
-        paper = body.get("paper_balance_usd") or base.get("paper_balance_usd") or 1000
+        paper = body.get("paper_balance_usd")                 # 0 = unlimited
+        if paper in (None, ""):
+            paper = base.get("paper_balance_usd", 1000)
         fixed = {"coin": coin, "timeframe": tf, "network": "paper", "paper_balance_usd": paper}
         values, names = [], set()
         for i, b in enumerate(plan, 1):

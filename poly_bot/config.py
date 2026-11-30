@@ -15,6 +15,7 @@ TIMEFRAMES = ["5m", "15m", "1h", "4h", "daily"]
 SIDE_MODES = ["alternate", "follow_last", "opposite_last", "cheaper", "leader", "up_only", "down_only",
               "flip_on_loss", "flip_on_win", "random", "trend_random", "trend_follow"]
 TREND_WINDOWS = ["month", "30d", "7d", "3d", "1d", "12h", "6h"]
+UNLIMITED = 1e12                   # an unlimited paper bot's budget (Paper balance 0); the page shows it as ∞
 COND_OPS = ["off", "and"]          # conditions are on (and: all must be true) or off; OR was dropped 2026-11-23
 
 # key: (default, type, options-or-None, label, help)
@@ -28,7 +29,9 @@ FIELDS: dict[str, tuple] = {
                 "(needs your Polymarket keys)."),
     "paper_balance_usd": (1000.0, "number", None, "Paper balance",
                           "Virtual USDC the paper account starts with. Applies when you press Reset paper "
-                          "(and the first time the bot runs)."),
+                          "(and the first time the bot runs). Empty (or 0) = unlimited: money never runs out, so "
+                          "the ladder only ends at Max losses in a row (the balance shows ∞; History's Balance is "
+                          "then the profit, and can go below 0). Not with Steps to survive or percent sizing."),
     "coin": ("BTC", "select", COINS, "Coin",
              "Which coin's Up or Down rounds to bet on. Not every coin has every timeframe "
              "(SOL has no 1h or daily, DOGE no daily)."),
@@ -137,6 +140,23 @@ FIELDS: dict[str, tuple] = {
                    "Side of the first bet (and the first after Reset) for alternate, flip_on_loss and "
                    "flip_on_win, and the fallback when the last result isn't known yet."),
     # --- entry ------------------------------------------------------------------------------------------
+    # --- sell (paper only for now): close the bet before the round ends --------------------------------------
+    "sell_profit_usd": (0.0, "number", None, "Take profit $",
+                        "Sell the bet as soon as selling every share now would make at least this many dollars over "
+                        "what the bet cost, after the buy and the sell fees, e.g. 1. Counts as a win. 0 (or empty) = off."),
+    "sell_tp": (0.0, "number", None, "Take profit at",
+                "Sell the bet when its side's best bid reaches this price or more, e.g. 0.85 (bought at 0.60: about "
+                "+25 cents a share before fees). The sale counts as a win when it made a profit. 0 (or empty) = off. "
+                "Selling works on paper bots only for now."),
+    "sell_sl": (0.0, "number", None, "Stop loss at",
+                "Sell the bet when its side's best bid falls to this price or less, e.g. 0.35: a smaller loss than "
+                "the whole bet at the round's end, but some of these would have come back and won. 0 (or empty) = off."),
+    "sell_time_sec": (0, "int", None, "Sell at ≤ s left",
+                      "Sell the bet when this many seconds or fewer are left in the round, at whatever the best bid "
+                      "is, e.g. 30. 0 (or empty) = off: hold to the end."),
+    "sell_move_usd": (0.0, "number", None, "Sell if move against ≥ $",
+                      "Sell the bet when the coin is this many dollars on the losing side of the Price To Beat, e.g. "
+                      "20 (bet Up, the coin $20 below the beat). Needs the live price feed. 0 (or empty) = off."),
     "poll_interval_sec": (1.0, "number", None, "Check interval (s)",
                           "How often the bot checks the round. 1-5 is fine."),
     "result_wait": ("fast", "select", ["fast", "official"], "Result",
@@ -284,6 +304,11 @@ class BotConfig:
         return self.budget_usd if self.is_live else 0.0
 
     @property
+    def paper_unlimited(self) -> bool:
+        """Paper balance empty or 0: a paper bot whose money never runs out (UNLIMITED)."""
+        return self.is_paper and self.paper_balance_usd <= 0
+
+    @property
     def is_paper(self) -> bool:
         return self.network == "paper"
 
@@ -296,8 +321,13 @@ class BotConfig:
                 raise ValueError(f"{label}: must be one of {', '.join(options)}")
         if len(self.bot_name) > 40:
             raise ValueError("Bot name: 40 characters at most")
-        if self.paper_balance_usd <= 0:
-            raise ValueError("Paper balance must be more than 0")
+        if self.paper_balance_usd < 0:
+            raise ValueError("Paper balance can't be negative (empty or 0 = unlimited)")
+        if self.paper_unlimited and self.sizing == "percent":
+            raise ValueError("percent sizing bets a share of the money left, so it needs a Paper balance (not unlimited)")
+        if self.paper_unlimited and self.survive_steps:
+            raise ValueError("Steps to survive works the first bet out from the money left, so it needs a Paper "
+                             "balance (not unlimited). Set Steps to survive to 0, or give a Paper balance.")
         for key in ("budget_usd", "stop_profit_usd", "idle_stop_hours", "max_steps"):
             if getattr(self, key) < 0:
                 raise ValueError(f"{FIELDS[key][3]} can't be negative")
@@ -327,6 +357,16 @@ class BotConfig:
         if self.survive_steps and self.max_steps and self.max_steps < self.survive_steps:
             raise ValueError(f"Max losses in a row ({self.max_steps}) is below Steps to survive "
                              f"({self.target_steps}): raise it or leave it empty")
+        if self.sell_tp and not (0.02 <= self.sell_tp <= 0.99):
+            raise ValueError("Take profit at must be between 0.02 and 0.99, or empty for off")
+        if self.sell_sl and not (0.01 <= self.sell_sl <= 0.98):
+            raise ValueError("Stop loss at must be between 0.01 and 0.98, or empty for off")
+        if self.sell_tp and self.sell_sl and self.sell_sl >= self.sell_tp:
+            raise ValueError("Stop loss at must be below Take profit at")
+        if self.sell_time_sec < 0 or self.sell_move_usd < 0 or self.sell_profit_usd < 0:
+            raise ValueError("Sell at ≤ s left and Sell if move against can't be negative")
+        if self.is_live and any((self.sell_profit_usd, self.sell_tp, self.sell_sl, self.sell_time_sec, self.sell_move_usd)):
+            raise ValueError("Selling works on paper bots only for now: turn the Sell settings off for a live bot")
         if not (0.5 <= self.poll_interval_sec <= 60):
             raise ValueError("Check interval must be between 0.5 and 60 seconds")
 

@@ -36,6 +36,8 @@ def load(folder: Path) -> list[dict]:
                 price, cost = num(t.get("price")), num(t.get("cost"))
                 if t.get("result") not in ("up", "down") or not price or not cost:
                     continue
+                if t.get("exit") == "sold":      # sold before the end: its "result" is how it counted, not the round
+                    continue
                 beat, at = num(t.get("beat")), num(t.get("coin_at_bet"))
                 move = None if beat is None or at is None else (at - beat) * (1 if t["side"] == "up" else -1)
                 won = t["side"] == t["result"]

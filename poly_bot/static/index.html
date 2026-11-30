@@ -88,6 +88,8 @@
   b.hl.neg { color: var(--red); background: color-mix(in srgb, var(--red) 20%, transparent); }
   #bots { display: flex; flex-direction: column; gap: 6px; }
   /* bots grouped by the first word of their name (Stallion…, TT…): a folding box with the group's totals */
+  .group-fold { display: flex; gap: 6px; justify-content: flex-end; margin: 0 0 6px; }
+  .group-fold .btn { font-size: 12px; padding: 3px 10px; white-space: nowrap; }
   .bot-group { border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 60%, transparent); padding: 0 6px; }
   .bot-group[open] { padding-bottom: 6px; }
   .bot-group > summary { cursor: pointer; display: flex; align-items: baseline; gap: 6px; padding: 5px 0; font-size: 13px; list-style: none; }
@@ -185,7 +187,19 @@
   .set-top { position: sticky; top: 0; z-index: 3; background: var(--section-bg); padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
   #form.loading { position: relative; min-height: 120px; }
   #form.loading > * { visibility: hidden; }
-  #form.loading::before { content: "Loading…"; position: absolute; left: 12px; top: 12px; color: var(--muted); }
+  #form.loading::before { content: ""; position: absolute; left: 12px; top: 14px; width: 12px; height: 12px; border: 2px solid var(--line);
+                          border-top-color: var(--muted); border-radius: 50%; animation: spin .8s linear infinite; }
+  #form.loading::after { content: "Loading…"; position: absolute; left: 34px; top: 12px; color: var(--muted); }
+  /* a spinner wherever something is loading, so it's clear the page is busy and not stuck */
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spin { display: inline-block; width: 0.9em; height: 0.9em; border: 2px solid var(--line); border-top-color: currentColor;
+          border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -0.12em; margin-right: 6px; flex: none; }
+  .loading-msg { display: flex; align-items: center; color: var(--muted); }
+  #busy { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 1000; display: none; align-items: center;
+          background: var(--section-bg); color: var(--muted); border: 1px solid var(--line); border-radius: 16px; padding: 5px 12px;
+          box-shadow: 0 2px 8px rgba(0,0,0,.15); font-size: 13px; pointer-events: none; }
+  #busy.on { display: flex; }
+  @media (prefers-reduced-motion: reduce) { .spin, #form.loading::before { animation-duration: 2.4s; } }
   #setBotName { font-size: 17px; font-weight: 700; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .set-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   .set-title h2 { margin: 0; font-size: 15px; }
@@ -390,11 +404,23 @@
   dialog::backdrop { background: rgba(0,0,0,.35); }
   #allHistDlg { width: min(1500px, 96vw); max-height: 92vh; }
   /* 🧪 Bulk test dialog and 📊 Compare */
-  #bulkDlg { width: min(720px, 96vw); max-height: 92vh; }
-  .bk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
-  @media (max-width: 600px) { .bk-grid { grid-template-columns: 1fr; } }
+  #bulkDlg { width: min(900px, 96vw); max-height: 94vh; }
+  .bk-top { display: grid; grid-template-columns: 1.4fr 1fr 0.8fr auto; gap: 0 12px; }
+  @media (max-width: 700px) { .bk-top { grid-template-columns: 1fr 1fr; } }
+  .bk-sec { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 10px; margin: 8px 0; }
+  .bk-sec h4 { margin: 0 0 6px; font-size: 13px; } .bk-sec h4 small { font-weight: 400; }
+  .bk-fixed { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px; }
+  .bk-fixed .field label { font-size: 11.5px; }
+  .bk-fixed .bk-varied { opacity: .45; } .bk-fixed .bk-varied small { color: var(--accent); font-weight: 600; }
+  .bk-pair { display: flex; align-items: center; gap: 4px; } .bk-pair > * { min-width: 0; flex: 1; } .bk-pair span { flex: none; }
+  .bk-vary { margin-bottom: 8px; } .bk-vhead { display: flex; gap: 6px; } .bk-vhead select { flex: 1; }
+  .bk-how { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; font-size: 12px; }
+  .bk-how > label { font-weight: 600; } .bk-how input:not([type=checkbox]) { width: 70px; } .bk-how .bk-list { width: 140px; } .bk-how select { width: auto; }
+  .bk-opt { padding: 2px 8px; border: 1px solid var(--line); border-radius: 14px; }
+  .bk-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .bk-chip { padding: 1px 9px; border-radius: 12px; font-size: 11.5px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); }
   .bk-help { font-size: 12px; margin-top: 3px; }
-  .bk-grid .field { margin-bottom: 10px; }
+  .bk-top .field { margin-bottom: 8px; }
   .bk-start { align-self: end; padding-bottom: 6px; }
   .bk-check { display: flex !important; flex-direction: row; align-items: center; gap: 6px; font-weight: 400; cursor: pointer; }
   .bk-check input { width: auto !important; margin: 0; }
@@ -489,6 +515,8 @@
       <div class="side-head"><h2>Bots</h2><span id="sideCount" class="muted"></span><div class="side-totals" id="sideTotals"></div>
         <button class="btn" id="groupBtn" title="Group bots whose names start with the same word (Stallion…, TT…)">▤ Group</button></div>
       <div id="sideMarket"></div>
+      <div id="groupFold" class="group-fold" hidden><button class="btn" data-gfold="0" title="Close every group">▸ Collapse all</button>
+        <button class="btn" data-gfold="1" title="Open every group">▾ Expand all</button></div>
       <nav id="bots"></nav>
       <div id="archivedBots"></div>
     </div></div>
@@ -544,19 +572,20 @@
 <dialog id="usersDlg"><h3 style="margin-top:0">Users</h3><div class="scroll" id="usersTable"></div>
   <form method="dialog" style="margin-top:10px"><button class="btn">Close</button></form></dialog>
 <dialog id="bulkDlg"><form method="dialog" id="bulkForm">
-  <h3 style="margin-top:0">🧪 Bulk test <small class="muted" style="font-weight:400">paper bots that differ in one setting</small></h3>
-  <div class="bk-grid">
-    <div class="field"><label>Group name</label><input name="group" maxlength="24" placeholder="e.g. Move" required>
-      <div class="muted bk-help">The bots are called "Move 10", "Move 20"…, so they fold into one group in the list.</div></div>
-    <div class="field"><label>Base settings</label><select name="base"></select>
-      <div class="muted bk-help">Everything not varied comes from here. Always paper, no keys.</div></div>
-    <div class="field"><label>Paper balance each ($)</label><input name="paper" type="number" min="1" step="any" value="1000"></div>
+  <h3 style="margin-top:0">🧪 Bulk test <small class="muted" style="font-weight:400">paper bots that differ in one setting (or two)</small></h3>
+  <div class="bk-top">
+    <div class="field"><label>Start from</label><select name="base"></select>
+      <div class="muted bk-help">A preset or one of your bots: fills Fixed below. Always paper, no keys.</div></div>
+    <div class="field"><label>Group name</label><input name="group" maxlength="24" placeholder="e.g. Time" required>
+      <div class="muted bk-help">Bots are named "Time 0:00-0:30"…, one group in the list.</div></div>
+    <div class="field"><label title="0 = unlimited: money never runs out">Paper balance each ($, 0 = unlimited)</label><input name="paper" type="number" min="0" step="any" value="1000"></div>
     <div class="field bk-start"><label class="bk-check"><input type="checkbox" name="start" checked> Start them now</label></div>
-    <div class="field"><label>Vary</label><select name="key1"></select></div>
-    <div class="field"><label>Values</label><input name="vals1" placeholder="10, 20, 30  or  10..40 step 10"></div>
-    <div class="field"><label>And vary (optional)</label><select name="key2"></select></div>
-    <div class="field"><label>Values</label><input name="vals2" placeholder="1, 2, 3"></div>
   </div>
+  <section class="bk-sec"><h4>📌 Fixed <small class="muted">the same for every bot</small></h4><div class="bk-fixed" id="bkFixed"></div></section>
+  <section class="bk-sec"><h4>🔀 Vary <small class="muted">one bot per value</small></h4>
+    <div class="bk-vary" id="bkVary1"></div>
+    <div class="bk-vary" id="bkVary2" hidden></div>
+    <button type="button" class="btn" id="bkAdd2">＋ Vary a second setting (every combination)</button></section>
   <div class="muted bk-help" id="bkHint"></div>
   <div class="bk-preview scroll" id="bkPreview"></div>
   <div class="actions"><button class="btn primary" value="ok" id="bkCreate">Create</button><button class="btn" value="cancel" formnovalidate>Cancel</button></div>
@@ -585,6 +614,7 @@
   <form method="dialog" style="margin:0"><button class="btn">Close</button></form></div>
   <div class="st-tabs" id="stTabs"></div><div id="stBody"></div></dialog>
 <div class="toast" id="toast"></div>
+<div id="busy" role="status" aria-live="polite"><span class="spin"></span>Loading…</div>
 
 <script>
 "use strict";
@@ -595,9 +625,10 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "
 const shortNum = (a) => a < 1e4 ? a.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2})
   : a < 1e6 ? (a / 1e3).toFixed(1) + "k" : (a / 1e6).toFixed(2) + "M";
 const sgnOf = (v, sign) => sign && +v > 0 ? "+" : (+v < 0 ? "−" : "");
-const moneyFull = (v, sign = false) => v == null || v === "" ? "–" : sgnOf(v, sign) + "$" +
+const UNLIMITED_AT = 1e11;          // an unlimited paper bot's budget (config.UNLIMITED = 1e12) shows as ∞
+const moneyFull = (v, sign = false) => v == null || v === "" ? "–" : Math.abs(+v) >= UNLIMITED_AT ? "∞" : sgnOf(v, sign) + "$" +
   Math.abs(+v).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
-const money = (v, sign = false) => v == null || v === "" ? "–" : Math.abs(+v) < 1e4 ? moneyFull(v, sign)
+const money = (v, sign = false) => v == null || v === "" ? "–" : Math.abs(+v) >= UNLIMITED_AT ? '<span title="Unlimited paper money">∞</span>' : Math.abs(+v) < 1e4 ? moneyFull(v, sign)
   : `<span title="${moneyFull(v, sign)}">${sgnOf(v, sign)}$${shortNum(Math.abs(+v))}</span>`;
 const sharesTxt = (v) => Math.abs(+v) < 1e4 ? shortNum(Math.abs(+v)) : `<span title="${(+v).toFixed(2)}">${shortNum(Math.abs(+v))}</span>`;
 const tone = v => +v > 0 ? "pos" : (+v < 0 ? "neg" : "");
@@ -610,10 +641,23 @@ const fromLink = (location.hash.match(/^#bot=([\w-]+)/) || [])[1];   // http://1
 const HOSTED = document.documentElement.dataset.hosted === "1";
 let me = null;
 let archived = [], archOpen = false;   // archived bots (kept for review), and whether their group is open
-let schema = null, bots = [], current = fromLink || localStorage.getItem("bot") || "", status = null, formDirty = false, timer = null, ticks = 0, previewTimer = null;
+let schema = null, bots = [], current = fromLink || localStorage.getItem("bot") || "", status = null, formDirty = false, loadedPreset = "", timer = null, ticks = 0, previewTimer = null;
 const folded = new Set(JSON.parse(localStorage.getItem("folded") || "[]"));
 
+const LOADING = (text = "Loading…") => `<span class="loading-msg"><span class="spin"></span>${text}</span>`;
+let busyCount = 0, busyTimer = null;
+function busy(on) {                     // the top "Loading…" badge, shown when a request takes over 0.3 s
+  busyCount = Math.max(0, busyCount + (on ? 1 : -1));
+  if (busyCount && !busyTimer) busyTimer = setTimeout(() => { busyTimer = null; if (busyCount) $("#busy").classList.add("on"); }, 300);
+  if (!busyCount) { clearTimeout(busyTimer); busyTimer = null; $("#busy").classList.remove("on"); }
+}
+const QUIET = /\/(status|plan)$|^\/api\/me$/;      // polled or typed-ahead: they'd make the badge flicker
 async function api(path, body) {
+  const quiet = QUIET.test(path);
+  if (!quiet) busy(true);
+  try { return await apiCall(path, body); } finally { if (!quiet) busy(false); }
+}
+async function apiCall(path, body) {
   const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json", "X-Requested-With": "bot-ui"}, body: JSON.stringify(body)};
   const r = await fetch(path, opt);
   const data = await r.json().catch(() => ({error: "bad answer"}));
@@ -786,11 +830,17 @@ function botBlocks() {                     // [[bot], [bot, bot, …] with .key/
 function groupBox(g, card) {
   const run = g.filter(b => b.running).length, pnl = g.reduce((a, b) => a + (b.pnl || 0), 0);
   const open = groupOpen[g.key] ?? true;
-  return `<details class="bot-group" data-g="${esc(g.key)}" draggable="true" title="Drag the box to move the whole group" ${open || g.some(b => b.id === current) ? "open" : ""}>
+  return `<details class="bot-group" data-g="${esc(g.key)}" draggable="true" title="Drag the box to move the whole group" ${open || (g.some(b => b.id === current) && groupOpen[g.key] !== false) ? "open" : ""}>
     <summary title="Bots whose names start with “${esc(g.word)}”"><span class="g-name" data-no-i18n>${esc(g.word)}</span><span class="muted">${g.length}</span><button class="g-cmp" type="button" data-cmp="${esc(g.key)}" title="📊 Compare this group's bots side by side">📊</button>
       <span class="g-sum">${run ? `<span class="dot run"></span> ${run} · ` : ""}<b class="${tone(pnl)}" title="The group's profit since Reset, added up">${money(pnl, true)}</b></span></summary>
     <div class="g-items">${g.map(card).join("")}</div></details>`;
 }
+$("#groupFold").onclick = e => {      // ▸ Collapse all / ▾ Expand all: every group box under the list
+  const b = e.target.closest("[data-gfold]"); if (!b) return;
+  const open = b.dataset.gfold === "1";
+  for (const el of document.querySelectorAll("#bots .bot-group")) { groupOpen[el.dataset.g] = open; el.open = open; }
+  try { localStorage.setItem("groupOpen", JSON.stringify(groupOpen)); } catch (e) {}
+};
 $("#groupBtn").onclick = () => { groupOn = !groupOn; try { localStorage.setItem("groupBots", JSON.stringify(groupOn)); } catch (e) {} renderBots(); };
 function renderBots() {
   const running = bots.filter(b => b.running).length;
@@ -829,6 +879,7 @@ function renderBots() {
     const box = el.closest(".bot-group");
     compareDlg(box.querySelector(".g-name").textContent, [...box.querySelectorAll(".bot-item")].map(x => x.dataset.id));
   };
+  $("#groupFold").hidden = !document.querySelector("#bots .bot-group");
   for (const el of document.querySelectorAll(".bot-group")) el.ontoggle = () => {
     groupOpen[el.dataset.g] = el.open; try { localStorage.setItem("groupOpen", JSON.stringify(groupOpen)); } catch (e) {}
   };
@@ -869,7 +920,7 @@ function renderArchived() {
 }
 function select(id) {
   if (formDirty && id !== current && !confirm("Discard unsaved settings?")) return;
-  current = id; localStorage.setItem("bot", id); formDirty = false; status = null; histAll = false;
+  current = id; localStorage.setItem("bot", id); formDirty = false; loadedPreset = ""; status = null; histAll = false;
   if (id && location.hash !== "#bot=" + id) history.replaceState(null, "", "#bot=" + id);
   renderBots(); buildForm(); formFromCache(); refresh(); loadPresets();
 }
@@ -935,12 +986,12 @@ function presetMenu(btn) {
         toastOk(`Preset "${n}" saved`);
       } else if (b.dataset.p === "load") {
         const p = Object.fromEntries(Object.entries(presets[name]).filter(([k]) => !PRESET_SKIP.includes(k)));
-        fillForm(p); setDirty(true); schedulePreview();
+        fillForm(p); setDirty(true); loadedPreset = name; schedulePreview(); refresh();
         toast(`Loaded "${name}" into the form: check it, then press Save settings`);
       } else if (b.dataset.p === "bot") {              // another bot's strategy (not its name, live/paper, money or keys)
         const st = await api(`/api/bots/${b.dataset.id}/status`);
         const p = Object.fromEntries(Object.entries(st.settings).filter(([k]) => !PRESET_SKIP.includes(k)));
-        fillForm(p); setDirty(true); schedulePreview();
+        fillForm(p); setDirty(true); loadedPreset = ""; schedulePreview();
         toast(`Loaded ${st.name}'s settings into the form: check them, then press Save settings`);
       } else if (b.dataset.p === "del") {
         if (!confirm(`Delete the preset "${name}"?`)) return;
@@ -981,103 +1032,236 @@ $("#newDlg").addEventListener("close", async () => {
   } catch (e) { toast(e.message); }
 });
 
-// --- 🧪 Bulk test: paper bots with the base settings and one (or two) settings changed, named "<group> <value>" ---
-const BULK_SKIP = ["bot_name", "network", "coin", "timeframe", "paper_balance_usd", "poll_interval_sec"];
-const BULK_RANGES = {                       // two settings varied together, written "0.45-0.55"
-  "range:cond_price": {label: "Price range (Price from–to)", keys: ["cond_price_min", "cond_price_max"]},
-  "range:cond_time": {label: "Time left window (≥–≤ s left)", keys: ["cond_time_min_sec", "cond_time_sec"]},
-};
-const COND_OF = {cond_time_sec: "cond_time", cond_time_min_sec: "cond_time",
-                 cond_price_min: "cond_price", cond_price_max: "cond_price"};   // a varied value turns its condition on
-let bulkBase = {};
+// --- 🧪 Bulk test: paper bots in one group: the Fixed settings the same for all, one bot per Vary value ---
+// Start from a preset or a bot (bulkBase); Fixed shows its main settings as real controls (edits apply to every bot);
+// Vary picks a setting and makes its values with simple controls (Time = windows of the round, Price = buckets,
+// numbers = from/to/step or a list, choices = checkboxes); an optional second Vary makes every combination.
+let bulkBase = {}, bkFixed = {};
 const fieldOf = k => schema.fields.find(f => f.key === k);
-function bulkKeys() {
-  const opts = schema.fields.filter(f => !BULK_SKIP.includes(f.key)).map(f => `<option value="${f.key}">${esc(f.label)}</option>`);
-  return Object.entries(BULK_RANGES).map(([k, r]) => `<option value="${k}">${esc(r.label)}</option>`).join("") + opts.join("");
+const bkLen = () => ROUND_SEC[bkFixed.timeframe] || 300;
+// Price and Time as the condition settings (any = 0.01 / 0.99; begin/end = no limit; both ends = the condition off)
+const bkPriceKeys = (lo, hi) => ({cond_price: lo <= 0.01 && hi >= 0.99 ? "off" : "and", cond_price_min: Math.max(0.01, lo), cond_price_max: Math.min(0.99, hi)});
+const bkTimeKeys = (a, b, L) => ({cond_time: a <= 0 && b >= L ? "off" : "and", cond_time_sec: a <= 0 ? 0 : L - a, cond_time_min_sec: b >= L ? 0 : L - b});
+function bkPriceOf(v) {      // [lo, hi]: 0.01/0.99 = any; an old 0 = 0.50 / 0.95
+  if (v.cond_price === "off") return [0.01, 0.99];
+  const lo = +v.cond_price_min || 0, hi = +v.cond_price_max || 0;
+  return [lo === 0 ? 0.5 : lo, hi === 0 ? 0.95 : hi];
 }
-// "10, 20, 30" or "10..40 step 10" (numbers), "0.45-0.55, 0.40-0.60" (ranges), "1, 2" / "and, or" (choices)
-function bulkValues(key, text) {
-  text = String(text || "").trim();
-  if (!key || !text) return [];
-  const range = BULK_RANGES[key], f = range ? null : fieldOf(key);
-  const m = text.match(/^(-?[\d.]+)\s*\.\.\s*(-?[\d.]+)(?:\s*step\s*([\d.]+))?$/i);
-  if (m && !range) {
-    const [a, b, st] = [+m[1], +m[2], +(m[3] || 1)], out = [];
-    if (!(st > 0)) throw new Error("step must be more than 0");
-    for (let x = a, i = 0; x <= b + 1e-9 && i < 100; x += st, i++) out.push(+x.toFixed(6));
-    return out.map(v => ({label: String(v), set: {[key]: v}}));
+function bkTimeOf(v, L) {    // [start, end] seconds into the round
+  if (v.cond_time === "off") return [0, L];
+  const top = +v.cond_time_sec || 0, low = +v.cond_time_min_sec || 0;
+  return [top ? Math.max(0, L - top) : 0, low ? Math.max(0, L - low) : L];
+}
+const bkP = x => x <= 0.01 ? "any" : x >= 0.99 ? "any" : (+x).toFixed(2);
+const bkT = (s, L) => s <= 0 ? "begin" : s >= L ? "end" : s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : fmtT(s);
+const bkTimeOpts = (L, sel, first) => {   // begin, 0:30, 1:00 … end (30 s steps; long rounds: about 60 steps)
+  const st = Math.max(30, Math.ceil(L / 60 / 30) * 30), out = [];
+  for (let s = 0; s < L; s += st) out.push(s);
+  out.push(L);
+  return out.filter(s => first ? s < L : s > 0).map(s => `<option value="${s}"${s === sel ? " selected" : ""}>${bkT(s, L)}</option>`).join("");
+};
+// what can be varied, and how its values are made
+const BK_VARY = {
+  time: {label: "Time in the round (windows)", group: "Time"},
+  price: {label: "Price range", group: "Price"},
+  cond_move_usd: {label: "Move ≥ $ from beat", group: "Move", num: [10, 50, 10]},
+  entry_mode: {label: "Bet mode (Side / Move)", group: "Mode"},
+  side_mode: {label: "Side mode", group: "Side"},
+  sizing: {label: "Bet sizing", group: "Sizing"},
+  bet_pct: {label: "Bet (% of budget)", group: "Pct", num: [25, 100, 25]},
+  start_usd: {label: "Starting bet ($)", group: "Start", num: [5, 20, 5]},
+  multiplier: {label: "Multiplier after loss", group: "x", num: [1, 2, 0.5]},
+  base_profit_usd: {label: "Profit per win ($)", group: "Profit", num: [1, 5, 1]},
+  recover_wins: {label: "Recover over (wins)", group: "Recover", num: [1, 3, 1]},
+  max_steps: {label: "Max losses in a row", group: "Max", num: [3, 8, 1]},
+  target_steps: {label: "Steps to survive", group: "Survive", num: [4, 10, 2]},
+  sell_profit_usd: {label: "Sell: take profit $", group: "TP$", num: [0.5, 2, 0.5]},
+  sell_tp: {label: "Sell: take profit at", group: "TP", num: [0.75, 0.95, 0.05]},
+  sell_sl: {label: "Sell: stop loss at", group: "SL", num: [0.2, 0.4, 0.05]},
+  sell_time_sec: {label: "Sell: at ≤ s left", group: "SellT", num: [30, 120, 30]},
+  sell_move_usd: {label: "Sell: move against ≥ $", group: "SellM", num: [10, 40, 10]},
+  on_ladder_end: {label: "When the ladder ends", group: "End"},
+  result_wait: {label: "Result (fast / official)", group: "Result"},
+};
+const BK_NICE = {entry_mode: {side: "Side", conditions: "Move"}};
+// --- Fixed: the base's main settings as controls ---
+function bkFixedHtml() {
+  const v = bkFixed, L = bkLen(), side = v.entry_mode !== "conditions", varied = bkVaried();
+  const sel = (k, opts) => `<select data-fx="${k}">${opts.map(o => `<option value="${o}"${String(v[k]) === String(o) ? " selected" : ""}>${esc(BK_NICE[k]?.[o] || o)}</option>`).join("")}</select>`;
+  const num = k => `<input data-fx="${k}" inputmode="decimal" value="${esc(String(v[k] ?? ""))}">`;
+  const box = (k, label, html, show = true) => !show ? "" : `<div class="field${varied.has(k) ? " bk-varied" : ""}"><label>${esc(label)}${varied.has(k) ? ' <small>· varied</small>' : ""}</label>${html}</div>`;
+  const [lo, hi] = bkPriceOf(v), [ta, tb] = bkTimeOf(v, L);
+  return [
+    box("coin", "Coin", sel("coin", fieldOf("coin").options)),
+    box("timeframe", "Round length", sel("timeframe", fieldOf("timeframe").options)),
+    box("entry_mode", "Bet mode", sel("entry_mode", ["side", "conditions"])),
+    box("side_mode", "Side mode", sel("side_mode", fieldOf("side_mode").options), side),
+    box("cond_move_usd", "≥ $ from beat", num("cond_move_usd"), !side),
+    box("price", "Price", `<div class="bk-pair"><input data-fx="price_lo" inputmode="decimal" value="${bkP(lo)}" title="A price, or any"><span>–</span><input data-fx="price_hi" inputmode="decimal" value="${bkP(hi)}" title="A price, or any"></div>`),
+    box("time", "Time in the round", `<div class="bk-pair"><select data-fx="time_a">${bkTimeOpts(L, ta, true)}</select><span>–</span><select data-fx="time_b">${bkTimeOpts(L, tb, false)}</select></div>`),
+    box("sizing", "Bet sizing", sel("sizing", fieldOf("sizing").options)),
+    box("bet_pct", "Bet (% of budget)", num("bet_pct"), v.sizing === "percent"),
+    box("start_usd", "Starting bet ($)", num("start_usd"), v.sizing === "multiply"),
+    box("multiplier", "Multiplier after loss", num("multiplier"), v.sizing === "multiply"),
+    box("base_profit_usd", "Profit per win ($)", num("base_profit_usd"), v.sizing === "recover"),
+    box("recover_wins", "Recover over (wins)", num("recover_wins"), v.sizing === "recover"),
+    box("max_steps", "Max losses in a row", `<input data-fx="max_steps" inputmode="decimal" placeholder="no limit" value="${+v.max_steps ? v.max_steps : ""}">`),
+    box("on_ladder_end", "When the ladder ends", sel("on_ladder_end", fieldOf("on_ladder_end").options)),
+    box("result_wait", "Result", sel("result_wait", fieldOf("result_wait").options)),
+  ].join("");
+}
+function bkDrawFixed() {
+  const el = $("#bkFixed");
+  el.innerHTML = bkFixedHtml();
+  for (const c of el.querySelectorAll("[data-fx]")) c.onchange = () => {
+    const k = c.dataset.fx, x = c.value.trim(), L = bkLen();
+    if (k === "price_lo" || k === "price_hi") {
+      let [lo, hi] = bkPriceOf(bkFixed);
+      const p = x === "" || /^any$/i.test(x) ? (k === "price_lo" ? 0.01 : 0.99) : parseFloat(x);
+      if (isFinite(p)) { if (k === "price_lo") lo = p; else hi = p; }
+      Object.assign(bkFixed, bkPriceKeys(lo, hi));
+    } else if (k === "time_a" || k === "time_b") {
+      let [a, b] = bkTimeOf(bkFixed, L);
+      if (k === "time_a") a = +x; else b = +x;
+      if (a >= b) { if (k === "time_a") b = Math.min(L, a + 30); else a = Math.max(0, b - 30); }
+      Object.assign(bkFixed, bkTimeKeys(a, b, L));
+    } else if (k === "timeframe") {           // keep the same window in seconds left; Time windows follow the new length
+      bkFixed.timeframe = x;
+      for (const i of [1, 2]) if ($(`#bkVary${i} [data-vk]`)?.value === "time") { $(`#bkVary${i}`).innerHTML = bkVaryHtml(i); bkDrawVary(i, true); }
+    } else {
+      const f = fieldOf(k);
+      bkFixed[k] = f && (f.type === "number" || f.type === "int") ? (x === "" ? 0 : +x) : x;
+    }
+    bkDrawFixed(); bulkPreview();
+  };
+}
+// --- Vary: one block per varied setting ---
+function bkVaryHtml(i) {
+  const key = $(`#bkVary${i} [data-vk]`)?.value || "", k = key, d = BK_VARY[k], L = bkLen();
+  const pick = `<select data-vk>${i === 2 ? '<option value="">— pick a second setting —</option>' : '<option value="">— pick a setting —</option>'}${Object.entries(BK_VARY).map(([kk, x]) => `<option value="${kk}"${kk === k ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select>`;
+  let how = "";
+  if (k === "time") how = `<label>Windows of</label><select data-v="win">${[30, 60, 90, 120, 180, 300, 600, 900, 1800, 3600].filter(s => s < L).map(s => `<option value="${s}"${s === Math.max(30, Math.ceil(L / 10 / 30) * 30) ? " selected" : ""}>${fmtT(s)}</option>`).join("")}</select>` +
+    `<label>from</label><select data-v="a">${bkTimeOpts(L, 0, true)}</select><label>to</label><select data-v="b">${bkTimeOpts(L, L, false)}</select>`;
+  else if (k === "price") how = `<label>Buckets of</label><select data-v="w">${[0.05, 0.1, 0.15, 0.2, 0.25].map(w => `<option value="${w}"${w === 0.1 ? " selected" : ""}>${w.toFixed(2)}</option>`).join("")}</select>` +
+    `<label>from</label><input data-v="lo" inputmode="decimal" value="0.25"><label>to</label><input data-v="hi" inputmode="decimal" value="0.85">` +
+    `<label class="bk-check"><input type="checkbox" data-v="cap"> only vary "Price to" (from any)</label>`;
+  else if (d?.num) how = `<label>from</label><input data-v="from" inputmode="decimal" value="${d.num[0]}"><label>to</label><input data-v="to" inputmode="decimal" value="${d.num[1]}">` +
+    `<label>step</label><input data-v="step" inputmode="decimal" value="${d.num[2]}"><label>or a list</label><input data-v="list" class="bk-list" placeholder="e.g. 10, 25, 60">`;
+  else if (d) {
+    const opts = k === "entry_mode" ? ["side", "conditions"] : fieldOf(k)?.options || [];
+    how = opts.map(o => `<label class="bk-check bk-opt"><input type="checkbox" data-v="opt" value="${o}" checked> ${esc(BK_NICE[k]?.[o] || o)}</label>`).join("");
   }
-  return text.split(",").map(t => t.trim()).filter(Boolean).map(t => {
-    if (range) {
-      const r = t.match(/^(-?[\d.]*)\s*[-–~]\s*(-?[\d.]+)$/);
-      if (!r) throw new Error(`"${t}": write a range like 0.45-0.55`);
-      return {label: t.replace(/\s+/g, ""), set: {[range.keys[0]]: r[1] === "" ? 0 : +r[1], [range.keys[1]]: +r[2]}};
-    }
-    if (f.type === "select") {
-      if (!(f.options || []).includes(t)) throw new Error(`"${t}" isn't a choice of ${f.label}: ${(f.options || []).join(", ")}`);
-      return {label: t, set: {[key]: t}};
-    }
-    if (f.type === "bool" || f.type === "checkbox") return {label: t, set: {[key]: /^(1|true|yes|on)$/i.test(t)}};
-    if (f.type === "int" || f.type === "number" || f.type === "float") {
-      if (!isFinite(+t)) throw new Error(`"${t}" isn't a number (${f.label})`);
-      return {label: t, set: {[key]: +t}};
-    }
-    return {label: t, set: {[key]: t}};
-  });
+  return `<div class="bk-vhead">${pick}${i === 2 ? '<button type="button" class="btn" data-vx title="Don\'t vary a second setting">✕</button>' : ""}</div>` +
+    (how ? `<div class="bk-how">${how}</div><div class="bk-chips"></div>` : "");
 }
-function bulkPlan() {                       // [{name, settings}] from the form, plus the columns for the preview
+function bkDrawVary(i, keep) {
+  const box = $(`#bkVary${i}`);
+  if (!keep) box.innerHTML = bkVaryHtml(i);
+  const vk = box.querySelector("[data-vk]");
+  vk.onchange = () => {
+    if (i === 1 && !$("#bulkForm").group.value.trim() || $("#bulkForm").group.dataset.auto) {   // a group name to start from
+      const g = BK_VARY[$("#bkVary1 [data-vk]").value]?.group || "";
+      $("#bulkForm").group.value = g; $("#bulkForm").group.dataset.auto = g ? "1" : "";
+    }
+    box.innerHTML = bkVaryHtml(i); bkDrawVary(i, true); bkDrawFixed(); bulkPreview();
+  };
+  box.querySelector("[data-vx]")?.addEventListener("click", () => { box.hidden = true; box.innerHTML = ""; $("#bkAdd2").hidden = false; bkDrawFixed(); bulkPreview(); });
+  for (const c of box.querySelectorAll("[data-v]")) c.oninput = c.onchange = bulkPreview;
+}
+// the values one Vary block makes: [{label, set}]
+function bkValues(i) {
+  const box = $(`#bkVary${i}`); if (!box || box.hidden) return null;
+  const k = box.querySelector("[data-vk]")?.value; if (!k) return null;
+  const val = n => box.querySelector(`[data-v="${n}"]`), L = bkLen(), out = [];
+  if (k === "time") {
+    const w = +val("win").value, a = +val("a").value, b = +val("b").value;
+    if (!(b > a)) throw new Error("Time: \"to\" must be after \"from\"");
+    for (let s = a; s < b && out.length < 100; s += w) {
+      const e = Math.min(b, s + w);
+      out.push({label: `${bkT(s, L)}-${bkT(e, L)}`, set: bkTimeKeys(s, e, L), view: {time: `${bkT(s, L)}–${bkT(e, L)}`}});
+    }
+  } else if (k === "price") {
+    const w = +val("w").value, lo = parseFloat(val("lo").value), hi = parseFloat(val("hi").value), cap = val("cap").checked;
+    if (!(isFinite(lo) && isFinite(hi) && hi > lo)) throw new Error("Price: type from and to, e.g. 0.25 and 0.85");
+    for (let x = lo; x < hi - 1e-9 && out.length < 100; x += w) {
+      const a = +x.toFixed(2), b = +Math.min(hi, x + w).toFixed(2);
+      if (cap) out.push({label: `to${b.toFixed(2)}`, set: bkPriceKeys(0.01, b), view: {price: `any–${b.toFixed(2)}`}});
+      else out.push({label: `${a.toFixed(2)}-${b.toFixed(2)}`, set: bkPriceKeys(a, b), view: {price: `${a.toFixed(2)}–${b.toFixed(2)}`}});
+    }
+  } else if (BK_VARY[k].num) {
+    let xs;
+    const list = val("list").value.trim();
+    if (list) xs = list.split(/[,\s]+/).filter(Boolean).map(t => { if (!isFinite(+t)) throw new Error(`"${t}" isn't a number`); return +t; });
+    else {
+      const f = +val("from").value, t = +val("to").value, st = +val("step").value;
+      if (!(st > 0) || !isFinite(f) || !isFinite(t) || t < f) throw new Error(`${BK_VARY[k].label}: from ≤ to and a step above 0`);
+      xs = []; for (let x = f; x <= t + 1e-9 && xs.length < 100; x += st) xs.push(+x.toFixed(6));
+    }
+    xs.forEach(x => out.push({label: String(x), set: {[k]: x}, view: {[k]: String(x)}}));
+  } else {
+    for (const c of box.querySelectorAll('[data-v="opt"]:checked'))
+      out.push({label: BK_NICE[k]?.[c.value] || c.value.replace(/_/g, "-"), set: {[k]: c.value}, view: {[k]: BK_NICE[k]?.[c.value] || c.value}});
+  }
+  box.querySelector(".bk-chips").innerHTML = out.map(o => `<span class="bk-chip">${esc(o.label)}</span>`).join("") || '<span class="muted">no values</span>';
+  return {key: k, values: out};
+}
+// the settings each Vary key stands for (shown as "varied" in Fixed)
+const BK_COVERS = {time: ["time"], price: ["price"]};
+function bkVaried() {
+  const s = new Set();
+  for (const i of [1, 2]) { const k = $(`#bkVary${i}:not([hidden]) [data-vk]`)?.value; if (k) (BK_COVERS[k] || [k]).forEach(x => s.add(x)); }
+  return s;
+}
+// the bots to make: [{name, settings, view}]
+function bulkPlan() {
   const f = $("#bulkForm"), group = f.group.value.trim();
-  const a = bulkValues(f.key1.value, f.vals1.value), b = f.key2.value ? bulkValues(f.key2.value, f.vals2.value) : [];
-  if (f.key2.value && f.key2.value === f.key1.value) throw new Error("Pick two different settings");
-  const combos = b.length ? a.flatMap(x => b.map(y => [x, y])) : a.map(x => [x]);
-  return combos.map(parts => {
-    const set = Object.assign({}, ...parts.map(p => p.set));
-    for (const k of Object.keys(set)) {     // a condition's value only counts with the condition on
-      const op = COND_OF[k];
-      if (op && (!(set[op] || bulkBase[op]) || (set[op] || bulkBase[op]) === "off")) set[op] = "and";
-    }
-    // one setting: "Move 20"; two: the second gets a short tag, "Move 20 recover2"
-    const tag = parts.length > 1 ? (BULK_RANGES[f.key2.value]?.label || fieldOf(f.key2.value)?.label || "").split(/[\s(:]/)[0].toLowerCase().slice(0, 8) : "";
-    const label = parts.length > 1 ? `${parts[0].label} ${tag}${parts[1].label}` : parts[0].label;
-    return {name: `${group} ${label}`.trim().slice(0, 40), settings: set, labels: parts.map(p => p.label)};
-  });
+  const a = bkValues(1), b = bkValues(2);
+  if (!a) return [];
+  if (b && b.key === a.key) throw new Error("Pick two different settings to vary");
+  const fixed = {};
+  for (const [k, v] of Object.entries(bkFixed)) if (k in FIELDS_KEYS && !["coin", "timeframe", "bot_name", "network", "paper_balance_usd"].includes(k)) fixed[k] = v;
+  const combos = b ? a.values.flatMap(x => b.values.map(y => [x, y])) : a.values.map(x => [x]);
+  return combos.map(parts => ({
+    name: `${group} ${parts[0].label}${parts[1] ? ` ${BK_VARY[b.key].group.toLowerCase()}${parts[1].label}` : ""}`.trim().slice(0, 40),   // "Time 0:30-1:00 move30"
+    settings: Object.assign({}, fixed, ...parts.map(p => p.set)),
+    view: Object.assign({}, ...parts.map(p => p.view)),
+  }));
 }
+let FIELDS_KEYS = {};
 function bulkPreview() {
   const f = $("#bulkForm"), box = $("#bkPreview"), hint = $("#bkHint");
   let plan = [];
   try { plan = bulkPlan(); hint.className = "muted bk-help"; }
   catch (e) { hint.className = "neg bk-help"; hint.textContent = e.message; box.innerHTML = ""; $("#bkCreate").disabled = true; return; }
   const n = plan.length;
-  hint.textContent = !f.group.value.trim() ? "Give the group a name." : !n ? "Pick a setting to vary and type its values."
-    : `${n} paper bot${n > 1 ? "s" : ""}${n > 40 ? " — too many: 40 at most" : ""}. Each value needs many bets (300+) before the results mean much.` +
-      (["random", "trend_random"].includes(bulkBase.side_mode) && !plan.some(p => "side_mode" in p.settings)
-        ? " Tip: random side flips a coin per bot, so luck differs between them; Move or leader compares fairer." : "");
+  hint.textContent = !n ? "Pick a setting to vary." : !f.group.value.trim() ? "Give the group a name."
+    : `${n} paper bot${n > 1 ? "s" : ""}${n > 40 ? " — too many: 40 at most" : ""}. Each needs many bets (300+) before its results mean much.` +
+      (bkFixed.sizing === "percent" && +bkFixed.bet_pct >= 100 ? " ⚠️ All-in: the first loss ends each bot." : "");
   $("#bkCreate").disabled = !n || n > 40 || !f.group.value.trim();
-  const keys = [...new Set(plan.flatMap(p => Object.keys(p.settings)))];
-  const lab = k => esc(fieldOf(k)?.label || k);
-  box.innerHTML = n ? `<table><tr><th class="l">Bot</th>${keys.map(k => `<th>${lab(k)}</th>`).join("")}</tr>${plan.slice(0, 60).map(p =>
-    `<tr><td class="l" data-no-i18n>${esc(p.name)}</td>${keys.map(k => `<td>${esc(String(p.settings[k] ?? bulkBase[k] ?? ""))}</td>`).join("")}</tr>`).join("")}</table>` : "";
+  const cols = [...new Set(plan.flatMap(p => Object.keys(p.view)))];
+  const head = {time: "Time in the round", price: "Price"};
+  box.innerHTML = n ? `<table><tr><th class="l">Bot</th>${cols.map(k => `<th>${esc(head[k] || BK_VARY[k]?.label || k)}</th>`).join("")}</tr>${plan.slice(0, 60).map(p =>
+    `<tr><td class="l" data-no-i18n>${esc(p.name)}</td>${cols.map(k => `<td>${esc(p.view[k] ?? "")}</td>`).join("")}</tr>`).join("")}</table>` : "";
 }
 async function bulkDlg() {
   await loadPresets();
+  FIELDS_KEYS = Object.fromEntries(schema.fields.map(x => [x.key, 1]));
   const f = $("#bulkForm");
   f.base.innerHTML = `<optgroup label="A preset">${Object.keys(presets).map(n => `<option value="preset:${esc(n)}">📄 ${esc(n)}</option>`).join("")}</optgroup>` +
     (bots.length ? `<optgroup label="One of your bots (its settings)">${bots.map(b => `<option value="${esc(b.id)}">${esc(b.name)} · ${esc(b.coin)} ${esc(b.timeframe)}</option>`).join("")}</optgroup>` : "");
   if (current && bots.some(b => b.id === current)) f.base.value = current;
-  f.key1.innerHTML = '<option value="">— pick a setting —</option>' + bulkKeys();
-  f.key2.innerHTML = '<option value="">— nothing —</option>' + bulkKeys();
   f.base.onchange = async () => {
     const v = f.base.value;
     try { bulkBase = v.startsWith("preset:") ? {...presets[v.slice(7)]} : (await api(`/api/bots/${v}/status`)).settings || {}; }
     catch (e) { bulkBase = {}; }
-    bulkPreview();
+    bkFixed = {...Object.fromEntries(schema.fields.map(x => [x.key, x.default])), ...bulkBase};
+    bkDrawFixed(); bkDrawVary(1, true); bulkPreview();
   };
-  for (const el of [f.group, f.vals1, f.vals2]) el.oninput = bulkPreview;
-  for (const el of [f.key1, f.key2]) el.onchange = () => {
-    const k = el.value, inp = el === f.key1 ? f.vals1 : f.vals2, fld = k && !BULK_RANGES[k] ? fieldOf(k) : null;
-    inp.placeholder = BULK_RANGES[k] ? "0.45-0.55, 0.40-0.60" : fld?.type === "select" ? (fld.options || []).join(", ") : "10, 20, 30  or  10..40 step 10";
-    bulkPreview();
-  };
+  f.group.oninput = () => { f.group.dataset.auto = ""; bulkPreview(); };
+  f.group.value = ""; f.group.dataset.auto = "1";
+  $("#bkVary1").innerHTML = ""; $("#bkVary1").innerHTML = bkVaryHtml(1); bkDrawVary(1, true);
+  $("#bkVary2").hidden = true; $("#bkVary2").innerHTML = ""; $("#bkAdd2").hidden = false;
+  $("#bkAdd2").onclick = () => { $("#bkVary2").hidden = false; $("#bkAdd2").hidden = true; bkDrawVary(2); bulkPreview(); };
   await f.base.onchange();
   $("#bulkDlg").showModal();
 }
@@ -1088,7 +1272,7 @@ $("#bulkDlg").addEventListener("close", async () => {
   try {
     const plan = bulkPlan().map(({name, settings}) => ({name, settings}));
     const d = await api("/api/bulk", {preset: v.startsWith("preset:") ? v.slice(7) : "", copy_from: v.startsWith("preset:") ? "" : v,
-      paper_balance_usd: +f.paper.value || 1000, start: f.start.checked, bots: plan});
+      coin: bkFixed.coin, timeframe: bkFixed.timeframe, paper_balance_usd: f.paper.value.trim() === "" ? 1000 : +f.paper.value, start: f.start.checked, bots: plan});
     bots = d.bots; archived = d.archived || archived; renderBots();
     toast(`Made ${d.ids.length} paper bots in the "${f.group.value.trim()}" group${f.start.checked ? " and started them" : ""}` +
       (d.errors.length ? `. Couldn't start: ${d.errors.join("; ")}` : ""));
@@ -1113,7 +1297,7 @@ const CMP_COLS = [
 async function compareDlg(title, ids) {
   cmp = {...cmp, title, ids};
   $("#cmpTitle").textContent = `📊 Compare · ${title}`;
-  $("#cmpTable").innerHTML = '<p class="muted">Loading…</p>';
+  $("#cmpTable").innerHTML = `<p>${LOADING()}</p>`;
   if (!$("#cmpDlg").open) $("#cmpDlg").showModal();
   try { cmp.rows = (await api("/api/compare", {ids})).bots; } catch (e) { $("#cmpTable").innerHTML = `<p class="neg">${esc(e.message)}</p>`; return; }
   renderCompare();
@@ -1140,7 +1324,7 @@ function renderCompare() {
 
 // --- settings form, built from the schema, in groups like the hyperliquid bot ---
 const SIZING_ONLY = {base_profit_usd: "recover", recover_wins: "recover", start_usd: "multiply", multiplier: "multiply", bet_pct: "percent"};
-const ZERO_IS_OFF = ["budget_usd", "stop_profit_usd", "idle_stop_hours", "max_steps", "target_steps"];   // shown empty when 0, and an empty box saves 0
+const ZERO_IS_OFF = ["paper_balance_usd", "budget_usd", "stop_profit_usd", "idle_stop_hours", "max_steps", "target_steps", "sell_profit_usd", "sell_tp", "sell_sl", "sell_time_sec", "sell_move_usd"];   // shown empty when 0, and an empty box saves 0
 const SIDE_FIRST = ["alternate", "follow_last", "opposite_last", "flip_on_loss", "flip_on_win", "cheaper", "trend_follow"];
 const TREND_MODES = ["trend_random", "trend_follow"];
 const GROUPS = [
@@ -1149,10 +1333,11 @@ const GROUPS = [
     "cond_move_usd", "dual_price", "dual_time"]},   // Side: Side mode, Move: ≥ $ from beat; then a slider row each for Price and Time
   {title: "Bet size", icon: "🎯", tone: "target", keys: ["sizing", "bet_pct", "base_profit_usd", "start_usd", "target_steps", "recover_wins", "multiplier"]},
   {title: "Loss recovery", icon: "🔁", tone: "recover", keys: ["max_steps", "on_ladder_end"]},
+  {title: "Sell (paper)", icon: "💰", tone: "target", keys: ["sell_profit_usd", "sell_tp", "sell_sl", "sell_time_sec", "sell_move_usd"]},   // sells before the round ends when any is true
   {title: "Entry", icon: "⚙️", tone: "adv", keys: ["poll_interval_sec", "result_wait"]},
 ];
 const WIDE = [];             // settings that take 2 columns (none: Market & money fits 3 a row in 2 rows)
-const PLACEHOLDER = {bot_name: "empty = random animal", budget_usd: "whole balance", stop_profit_usd: "off", idle_stop_hours: "off", target_steps: "off", max_steps: "no limit",
+const PLACEHOLDER = {sell_profit_usd: "off", sell_tp: "off", sell_sl: "off", sell_time_sec: "off", sell_move_usd: "off", bot_name: "empty = random animal", budget_usd: "whole balance", stop_profit_usd: "off", idle_stop_hours: "off", target_steps: "off", max_steps: "no limit",
 };
 const ONOFF = [];            // on/off switches (none since the Price and Time sliders: any–any / begin–end = off)
 // Price and Time: two-handle sliders over hidden inputs that hold the saved settings.
@@ -1270,6 +1455,7 @@ function buildForm() {
 }
 function setDirty(d) {
   formDirty = d;
+  if (!d) loadedPreset = "";                       // saved or discarded: the card goes by the saved settings again
   $("#saveBar").classList.toggle("dirty", d);
   $("#saveMsg").textContent = d ? "Unsaved" : "✓ Saved";
   $("#save").disabled = $("#discard").disabled = !d;
@@ -1324,7 +1510,9 @@ function showFields() {
   $('.field[data-key="side_mode"]')?.classList.toggle("hide", !side);   // conditions: they pick, else the leader
   $('.field[data-key="cond_move_usd"]')?.classList.toggle("hide", side);   // Move mode: always on (it picks the side)
   $('.field[data-key="paper_balance_usd"]')?.classList.toggle("hide", v.network === "live");
-  $('.field[data-key="budget_usd"]')?.classList.toggle("hide", v.network !== "live");   // paper: the Paper balance is the budget
+  $('.field[data-key="budget_usd"]')?.classList.toggle("hide", v.network !== "live");
+  for (const k of ["sell_profit_usd", "sell_tp", "sell_sl", "sell_time_sec", "sell_move_usd"])   // selling: paper bots only for now
+    $(`.field[data-key="${k}"]`)?.classList.toggle("hide", v.network === "live");   // paper: the Paper balance is the budget
   renderSettingsHead(v);
   for (const body of document.querySelectorAll("#form .card-body")) {   // each card's shown settings fill its rows
     const shown = [...body.querySelectorAll(":scope > .field:not(.hide)")];
@@ -1357,7 +1545,7 @@ function renderSettingsHead(v) {
   const win = v.cond_time === "and" ? timeText(v, " ") : "whole round";
   $("#summary").innerHTML = `<div class="chips pairs">` + [
     v.network === "live" ? chip("💼", "Budget", n(v.budget_usd) > 0 ? money(n(v.budget_usd)) : "whole balance", "budget_usd")
-      : chip("🧾", "Paper balance", money(n(v.paper_balance_usd)), "paper_balance_usd"),
+      : chip("🧾", "Paper balance", n(v.paper_balance_usd) > 0 ? money(n(v.paper_balance_usd)) : "∞ unlimited", "paper_balance_usd"),
     chip("🏁", "Until earn", n(v.stop_profit_usd) > 0 ? money(n(v.stop_profit_usd)) : "off", "stop_profit_usd"),
     bet,
     chip("📐", "Sizing", v.sizing === "percent" ? (n(v.bet_pct) >= 100 ? "all-in" : "percent") : v.sizing === "recover" ? (n(v.recover_wins) > 1 ? `recover · ${n(v.recover_wins)} wins` : "recover") : `×${esc(v.multiplier)}`, "sizing"),
@@ -1366,6 +1554,9 @@ function renderSettingsHead(v) {
     chip("🧩", "Conditions", esc(condText(v)) + (v.cond_price === "off" ? " · no price limit" : ""), "dual_price"),
     conds ? chip("🔁", "Side", "by the move", "cond_move_usd") : chip("🔁", "Side", esc(sideMode) + (SIDE_FIRST.includes(v.side_mode) && v.side_mode !== "follow_last" && v.side_mode !== "opposite_last" && v.side_mode !== "cheaper" && v.side_mode !== "trend_follow" ? ` · ${v.first_side} first` : ""), "side_mode"),
     chip("⏱️", "Entry", win, "dual_time"),
+    v.network !== "live" && ["sell_profit_usd", "sell_tp", "sell_sl", "sell_time_sec", "sell_move_usd"].some(k => +v[k] > 0)
+      ? chip("💰", "Sell", [+v.sell_profit_usd > 0 && `+$${+v.sell_profit_usd}`, +v.sell_tp > 0 && `≥ ${(+v.sell_tp).toFixed(2)}`, +v.sell_sl > 0 && `≤ ${(+v.sell_sl).toFixed(2)}`,
+          +v.sell_time_sec > 0 && `${+v.sell_time_sec}s left`, +v.sell_move_usd > 0 && `move −$${+v.sell_move_usd}`].filter(Boolean).join(" · "), "sell_tp") : "",
     chip(v.result_wait === "official" ? "⌛" : "⚡", "Result", v.result_wait === "official" ? "official (~3 min)" : "fast (~30 s)", "result_wait"),
   ].join("") + `</div>`;
 }
@@ -1478,8 +1669,14 @@ function modeRows(v, trend) {
   if (v.sizing === "percent") row("💵 Bet size", +v.bet_pct >= 100 ? "all-in" : `${+v.bet_pct}% <small>of budget</small>`);
   else if (v.sizing === "multiply") row("💵 Sizing", `×${+v.multiplier} <small>from</small> ${money(v.start_usd)}`);
   else { row("🔁 Recover over", `${n} <small>win${n === 1 ? "" : "s"}</small>`); row("💵 Profit per win", money(v.base_profit_usd)); }
-  if (presetsOf(v).length) row("📄 Preset", esc(presetsOf(v).join(", ")), "This bot's settings are the same as this preset's (📚 Presets)");
+  if (loadedPreset && formDirty) row("📄 Preset", `${esc(loadedPreset)} <small>loaded · not saved yet</small>`, "Loaded into the form: press Save settings to use it");
+  else if (presetsOf(v).length) row("📄 Preset", esc(presetsOf(v).join(", ")), "This bot's settings are the same as this preset's (📚 Presets)");
   return `<div class="wl-stats">${rows.join("")}</div>`;
+}
+// the preset's name next to the Bet mode ("Move · 📄 AI suggested"): a loaded, unsaved one, else a matching one
+function presetTag(v) {
+  const n = loadedPreset && formDirty ? loadedPreset : presetsOf(v).join(", ");
+  return n ? ` <small class="muted" style="font-size:12px;font-weight:400">· 📄 ${esc(n)}</small>` : "";
 }
 function modeTile(v) {
   const small = t => `<small class="muted" style="font-size:12px;font-weight:400">${t}</small>`;
@@ -1490,7 +1687,7 @@ function modeTile(v) {
 let modeShown = false;                      // the Bet mode tile unblurred (pointer on it, or tapped)
 function render() {
   const s = status, page = $("#page");
-  if (!s) { page.innerHTML = current ? '<div class="empty">Loading…</div>' : '<div class="empty">Make your first bot with <b>＋ New bot</b>.</div>'; return; }
+  if (!s) { page.innerHTML = current ? `<div class="empty">${LOADING()}</div>` : '<div class="empty">Make your first bot with <b>＋ New bot</b>.</div>'; return; }
   // ladder.fits counts the bets still ahead (from this step on), so add the steps already lost: step 3 + 6 more = 8
   const running = s.running, maxSteps = (s.ladder.fits || 0) + s.step - 1, over = s.step > maxSteps;
   const stepBar = stepPips(s.step, maxSteps);
@@ -1529,7 +1726,7 @@ function render() {
         <span title="Average time into the round when the bot bought, over its bets since Reset (open bet included); the small text is the average time left (History's Left)" data-stat="entry">⏳ Avg entry</span><b data-stat="entry">${s.avg_entry ? `${mmss(s.avg_entry.in)} <small>in · ${mmss(s.avg_entry.left)} left</small>` : "–"}</b>
         <span data-stat="ends">💥 Ladder ends</span><b data-stat="ends" class="${s.ladder_ends ? "neg" : "pos"}">${s.ladder_ends || 0}</b>
         <span data-stat="ladder">🪜 Longest ladder</span><b data-stat="ladder">${s.longest || 0} <small>bets</small>${s.cycle_bets ? ` <small class="now">now ${s.cycle_bets}</small>` : ""}</b></div></div>
-      <div class="tile wide blur-tile ${modeShown ? "shown" : ""}" id="modeTile" style="--tone:var(--accent)" title="Hover (or tap) to show the bet mode"><div class="k">🧭 Bet mode</div><div class="v">${s.settings.entry_mode === "conditions" ? "Move" : "Side"}</div>${modeRows(s.settings, s.trend)}</div>
+      <div class="tile wide blur-tile ${modeShown ? "shown" : ""}" id="modeTile" style="--tone:var(--accent)" title="Hover (or tap) to show the bet mode"><div class="k">🧭 Bet mode</div><div class="v">${s.settings.entry_mode === "conditions" ? "Move" : "Side"}${presetTag(s.settings)}</div>${modeRows(s.settings, s.trend)}</div>
     </div>
     ${s.network === "live" ? keysPanel(s) : ""}
     ${betPanel(s)}
@@ -1653,7 +1850,7 @@ function simPanelBody() {
       again at step 1 with the money left.</div>
     <form class="simform" id="simForm">
       ${inp("bets", "Bets per run", "1000")}${inp("runs", "Runs", "1000")}${inp("bankroll", "Budget ($)", "budget left")}${rwSel}
-      <button class="btn go" type="submit" ${simBusy ? "disabled" : ""}>${simBusy ? (simLoading ? "Loading past rounds…" : "Simulating…") : "Run simulation"}</button>
+      <button class="btn go" type="submit" ${simBusy ? "disabled" : ""}>${simBusy ? `<span class="spin"></span>${simLoading ? "Loading past rounds…" : "Simulating…"}` : "Run simulation"}</button>
       ${simLoading ? `<span class="simhelp">${simLoading.total ? `Downloading ${simLoading.what ? esc(simLoading.what) + " for the" : ""} past rounds: ${simLoading.done.toLocaleString()} of ${simLoading.total.toLocaleString()}` : "Listing past rounds…"} (once; later only new rounds)</span>` : ""}</form>
     <div id="simOut" style="opacity:${simBusy && simResult ? .45 : 1}">${simResult ? simHtml(simResult) : ""}</div>`;
 }
@@ -1846,16 +2043,18 @@ function histBar(s) {
   const shown = histAll && histData?.id === current ? histData.trades.length : Math.min(100, s.trade_count);
   return `<div class="actions" style="margin-bottom:8px;align-items:center;gap:8px">
     <span class="muted">Showing ${shown === s.trade_count ? `all ${s.trade_count}` : `the newest ${shown} of ${s.trade_count}`} bets</span>
-    ${s.trade_count > 100 ? `<button class="btn" data-hist="toggle">${histAll ? "Show newest 100" : `Show all ${s.trade_count}`}</button>` : ""}
+    ${s.trade_count > 100 ? (histBusy ? `<button class="btn" disabled><span class="spin"></span>Loading all ${s.trade_count}…</button>`
+      : `<button class="btn" data-hist="toggle">${histAll ? "Show newest 100" : `Show all ${s.trade_count}`}</button>`) : ""}
     <button class="btn" data-hist="csv" title="Every bet, as a spreadsheet file">⬇ Download CSV</button></div>`;
 }
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-hist]"); if (!b) return;
   if (b.dataset.hist === "toggle") {
     histAll = !histAll;
-    if (histAll && histData?.id !== current) { b.disabled = true; b.textContent = "Loading…"; await loadHistory(); } else render();
+    if (histAll && histData?.id !== current) { const p = loadHistory(); render(); await p; } else render();
     return;
   }
+  const label = b.innerHTML; b.disabled = true; b.innerHTML = '<span class="spin"></span>Preparing CSV…';
   try {                                     // every bet, with the trade log's own columns
     const d = await api(`/api/bots/${current}/history`);
     const rows = [...d.trades].reverse();
@@ -1867,6 +2066,7 @@ document.addEventListener("click", async e => {
     a.download = `${status?.name || current}-history.csv`.replace(/[^\w.-]+/g, "_");
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   } catch (err) { toast(err.message); }
+  finally { b.disabled = false; b.innerHTML = label; }
 });
 // History: the coin's price minus the round's Price To Beat, green when it is on the bet's side
 function moveTd(t, price, beat) {
@@ -1939,6 +2139,8 @@ function betAtTd(t) {
 // Left is colored by the bet's result, like #
 const leftTd = (t, won) => `<td class="num ${won ? "pos" : "neg"}">${t.bet_left === "" || t.bet_left == null ? '<span class="muted">–</span>' : `${+t.bet_left}s`}</td>`;
 // fast = the bot's own TWAP and the market agreed (Result = fast); corrected = Polymarket's official result overturned it
+// a bet sold before the round ended: "💰 sold 0.86", green with a profit (counted as a win), red without
+const soldTd = t => t.exit !== "sold" ? "" : `<span class="${+t.pnl > 0 ? "pos" : "neg"}" title="Sold before the round ended (${esc(t.sell_reason || "a Sell setting")}); counted as a ${+t.pnl > 0 ? "win" : "loss"} by its profit">💰 sold ${(+t.sell_price).toFixed(2)}</span>`;
 const resultBy = t => t.result_by === "fast" ? ' <span class="muted" title="Fast result: the bot\'s own 60 s TWAP and the market agreed ~30 s after the end; Polymarket\'s official result confirms it later">⚡</span>'
   : t.result_by === "corrected" ? ' <span class="neg" title="The fast result was wrong; corrected to Polymarket\'s official result">⚠ corrected</span>' : "";
 // Result = fast: the bot's own move (TWAP end - TWAP beat) against Polymarket's official one, once published
@@ -1980,7 +2182,7 @@ function historyTable(trades, events = [], total = trades.length) {
       <td class="num">${t.volume === "" || t.volume == null ? dash : money(t.volume)}</td>${leftTd(t, t.side === t.result)}<td class="l">${sideArrow(t.side)}</td>${moveTd(t, t.coin_at_bet, +t.twap_beat || t.beat)}${moveTd(t, t.twap_end, t.twap_beat)}
       <td class="num">${t.best_price ? (+t.best_price).toFixed(3) : dash}</td><td class="num">${(+t.price).toFixed(3)}</td><td class="num">${sharesTxt(t.shares)}</td><td class="num">${money(t.cost)}</td>
       <td class="num neg">${slip(t)}</td><td class="num neg">${+t.fee ? money(-t.fee) : "$0.00"}</td><td class="num">${costs(t)}</td>
-      <td class="l">${t.side === t.result ? '<span class="pos">✅ win</span>' : '<span class="neg">❌ loss</span>'}</td>
+      <td class="l">${soldTd(t) || (t.side === t.result ? '<span class="pos">✅ win</span>' : '<span class="neg">❌ loss</span>')}</td>
       <td class="num">${money(t.payout)}</td>${stepTd(t, marks.get(t))}<td class="num ${tone(t.pnl)}"><b>${money(t.pnl, true)}</b></td>
       <td class="num ${tone(t.total_pnl)}">${money(t.total_pnl, true)}</td><td class="num">${money(t.balance)}</td></tr>`).join("")}</table></div>`;
 }
@@ -2030,7 +2232,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeStopMen
 async function doAct(a) {
   const confirms = {reset: "Start a fresh ladder at step 1? Profit since Reset and Wins / Losses go back to 0 (the history is kept).",
     reset_ladder: `Back to step 1?${status.streak_lost ? ` This streak's ${moneyFull(status.streak_lost)} loss is accepted (not won back).` : ""} Profit since Reset and Wins / Losses stay.`,
-    paper_reset: `Reset the paper account to ${moneyFull(status.settings.paper_balance_usd)}? The ladder starts again too (the history is kept).`,
+    paper_reset: `Reset the paper account to ${status.settings.paper_balance_usd > 0 ? moneyFull(status.settings.paper_balance_usd) : "unlimited money"}? The ladder starts again too (the history is kept).`,
     delete: `Delete bot "${status.name}" with its settings, history and log?`,
     start: status.network === "live" ? `Start LIVE trading with REAL money?\n\nBudget: ${budgetOf(status) > 0 ? moneyFull(status.settings.budget_usd) + " (the most this bot may lose)" : "none: the WHOLE balance " + moneyFull(status.balance) + " can be lost"}\nFirst bet: about ${moneyFull(status.ladder.rows[status.step - 1]?.cost)}` : ""};
   if (a === "delete") {
@@ -2176,10 +2378,13 @@ function ahRender() {
       return `<tr data-hk="${esc(t.bot + "|" + t.round)}" class="${histMarked.has(t.bot + "|" + t.round) ? "rd-mark" : ""}"><td class="l num">${esc(t.time)}</td><td class="l num">${esc((t.placed || "").slice(11))}</td><td class="l" data-no-i18n>${esc(t.bot_name)}</td>
       <td class="l"><a href="https://polymarket.com/event/${esc(t.round)}" target="_blank" rel="noopener" title="${esc(t.title || "")}">${esc(shortRound(t.title || t.round, t.round))}</a></td>
       <td class="l">${sideArrow(t.side)}</td><td class="num">${(+t.price).toFixed(3)}</td><td class="num">${sharesTxt(t.shares)}</td>
-      <td class="num">${money(t.cost)}</td><td class="num">${money(t.fee)}</td><td class="l">${t.result ? (won ? '<span class="pos">✅ win</span>' : '<span class="neg">❌ loss</span>') : "–"}</td>
+      <td class="num">${money(t.cost)}</td><td class="num">${money(t.fee)}</td><td class="l">${soldTd(t) || (t.result ? (won ? '<span class="pos">✅ win</span>' : '<span class="neg">❌ loss</span>') : "–")}</td>
       <td class="num">${money(t.payout)}</td>${stepTd(t, marks.get(t))}<td class="num ${tone(t.pnl)}"><b>${money(t.pnl, true)}</b></td><td class="num ${tone(t.total_pnl)}">${money(t.total_pnl, true)}</td></tr>`; }).join("")}</table>`;
 }
 $("#allHistBtn").onclick = async () => {
+  const btn = $("#allHistBtn"), label = btn.innerHTML;
+  if (btn.disabled) return;
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Loading…';
   try {
     allHist = await api("/api/history");
     const keep = $("#ahBot").value;
@@ -2188,6 +2393,7 @@ $("#allHistBtn").onclick = async () => {
     ahRender();
     if (!$("#allHistDlg").open) $("#allHistDlg").showModal();
   } catch (e) { toast(e.message); }
+  finally { btn.disabled = false; btn.innerHTML = label; }
 };
 $("#ahBot").onchange = ahRender;
 $("#ahNet").onchange = ahRender;
@@ -2271,7 +2477,7 @@ async function rdLoad() {
       ? `<option value="${i}">${leftTxt(s)}</option>` : "").join("");     // not the open: nothing has moved yet
     $("#rdAt").value = keep === "any" || (keep && +keep > 0 && +keep < rd.lefts.length) ? keep : String(Math.max(0, rd.lefts.indexOf(90)));
     const l = rd.loading;
-    $("#rdLoad").textContent = l ? (l.error ? `loading failed: ${l.error}` : `loading past rounds… ${l.done}/${l.total || "?"}`) : `${rd.rounds.length} rounds (about 7 days)`;
+    $("#rdLoad").innerHTML = l ? (l.error ? `loading failed: ${esc(l.error)}` : LOADING(`loading past rounds… ${l.done}/${l.total || "?"}`)) : `${rd.rounds.length} rounds (about 7 days)`;
     if (l && !l.error) setTimeout(() => $("#roundsDlg").open && rdLoad(), 5000);
     rdRender();
   } catch (e) { toast(e.message); }
@@ -2365,14 +2571,14 @@ function chartRender() {
 }
 async function openChart(kind) {
   chartKind = kind; chartData = null;
-  $("#chTitle").textContent = "Loading…"; $("#chStats").innerHTML = ""; $("#chBody").innerHTML = `<p class="muted">${kind === "account" ? "Reading the wallet's deposits from the blockchain (the first time takes a minute)…" : "Loading…"}</p>`; $("#chFlows").innerHTML = "";
+  $("#chTitle").textContent = "Loading…"; $("#chStats").innerHTML = ""; $("#chBody").innerHTML = `<p>${LOADING(kind === "account" ? "Reading the wallet's deposits from the blockchain (the first time takes a minute)…" : "Loading…")}</p>`; $("#chFlows").innerHTML = "";
   if (!$("#chartDlg").open) $("#chartDlg").showModal();
   try {
     const d = await api(`/api/bots/${current}/${kind === "account" ? "account_history" : "balance_history"}`);
     if (d.loading) {                      // the first blockchain scan of this wallet: show progress, ask again
       const l = d.loading;
       $("#chBody").innerHTML = l.error ? `<p class="neg">Couldn't read the blockchain: ${esc(l.error)}. Close and open again to retry.</p>`
-        : `<p class="muted">Reading this wallet's deposits and withdrawals from the blockchain, the first time only: ${l.done} of ${l.total || "?"} block ranges…</p>`;
+        : `<p>${LOADING(`Reading this wallet's deposits and withdrawals from the blockchain, the first time only: ${l.done} of ${l.total || "?"} block ranges…`)}</p>`;
       if (!l.error) setTimeout(() => { if ($("#chartDlg").open && chartKind === kind) openChart(kind); }, 4000);
       return;
     }
@@ -2389,7 +2595,7 @@ const STAT_TABS = {wl: "✅ Wins / Losses", held: "⏱ Held", betin: "🎲 Bet i
 async function openStats(tab) {
   statTab = tab || "wl"; statData = null;
   $("#stTitle").textContent = `📊 Statistics · ${status?.name || current}`;
-  $("#stBody").innerHTML = `<p class="muted">Loading…</p>`; renderStatTabs();
+  $("#stBody").innerHTML = `<p>${LOADING()}</p>`; renderStatTabs();
   if (!$("#statDlg").open) $("#statDlg").showModal();
   try { statData = await api(`/api/bots/${current}/stats`); renderStats(); }
   catch (e) { $("#stBody").innerHTML = `<p class="neg">${esc(e.message)}</p>`; }

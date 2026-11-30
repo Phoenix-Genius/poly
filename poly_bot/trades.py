@@ -5,7 +5,8 @@ import csv
 from pathlib import Path
 
 COLUMNS = ["time", "round", "title", "side", "step", "shares", "price", "cost", "fee", "result", "payout", "pnl",
-           "total_pnl", "balance", "placed", "held_sec", "best_price", "slippage", "beat", "coin_at_bet", "coin_end", "result_by", "fast_move"]
+           "total_pnl", "balance", "placed", "held_sec", "best_price", "slippage", "beat", "coin_at_bet", "coin_end", "result_by", "fast_move",
+           "exit", "sell_price", "sell_reason"]
 # placed      when the bet was bought (JST); time is when it was paid out
 # held_sec    seconds from buying to the payout (the round plus Polymarket's wait for the result)
 # best_price  the best ask when the bot decided; price is the average actually paid
@@ -16,6 +17,10 @@ COLUMNS = ["time", "round", "title", "side", "step", "shares", "price", "cost", 
 #             "corrected" (a fast result Polymarket's official one overturned: the row was rewritten)
 # fast_move   a fast result: the bot's own TWAP end minus its TWAP Price To Beat when it decided (History compares it
 #             with Polymarket's official final price minus Price To Beat)
+# exit        "sold": the bot sold the shares before the round ended (a Sell setting); empty = held to the end.
+#             A sold bet's result is the side if the sale made a profit, else the other side (how the ladder
+#             counted it), not the round's real outcome; payout is what the sale brought in after the fee.
+# sell_price  a sold bet's average sell price; sell_reason: which Sell condition sold it
 # Rows written before these columns existed have them empty.
 
 

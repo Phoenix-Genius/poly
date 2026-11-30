@@ -466,6 +466,51 @@ def walk_asks(asks: Sequence[tuple], shares: float, max_price: float, rate: floa
     return Fill(shares, paid / shares, round(paid + fee, 6), round(fee, 6), used)
 
 
+def walk_bids(bids: Sequence[tuple], shares: float, rate: float = DEFAULT_FEE_RATE,
+              exponent: float = 1.0) -> Optional[Fill]:
+    """Sell `shares` into the order book's bids [(price, size), ...], best first (a market sell: no price floor).
+    Fill.cost is what the sale brings in after the taker fee; None when the bids can't take every share (all or
+    nothing, like a fill-or-kill order)."""
+    need, got, fee, used = shares, 0.0, 0.0, []
+    for price, size in sorted(bids, reverse=True):
+        if need <= 1e-9:
+            break
+        take = min(size, need)
+        got += take * price
+        fee += take * fee_per_share(price, rate, exponent)
+        used.append((price, take))
+        need -= take
+    if need > 1e-9:
+        return None
+    return Fill(shares, got / shares, round(got - fee, 6), round(fee, 6), used)
+
+
+def sell_reason(cfg, side: str, left: float, bid: Optional[float], move: Optional[float],
+                gain: Optional[float] = None) -> str:
+    """Why to sell an open bet now ("" = keep it): the first sell condition that is on and true. side: the bet's
+    side; left: seconds left in the round; bid: the side's best bid; move: the coin minus the Price To Beat;
+    gain: what selling every share now would make over the bet's cost, after both fees (None = can't sell now)."""
+    tp, sl = getattr(cfg, "sell_tp", 0) or 0, getattr(cfg, "sell_sl", 0) or 0
+    t, mv = getattr(cfg, "sell_time_sec", 0) or 0, getattr(cfg, "sell_move_usd", 0) or 0
+    usd = getattr(cfg, "sell_profit_usd", 0) or 0
+    if usd and gain is not None and gain >= usd - 1e-9:
+        return f"take profit: selling now makes ${gain:,.2f} >= ${usd:,.2f}"
+    if tp and bid is not None and bid >= tp - 1e-9:
+        return f"take profit: {side.upper()} bid {bid:.2f} >= {tp:.2f}"
+    if sl and bid is not None and bid <= sl + 1e-9:
+        return f"stop loss: {side.upper()} bid {bid:.2f} <= {sl:.2f}"
+    if t and left <= t + 1e-9:
+        return f"time: {left:.0f} s left <= {t} s"
+    if mv and move is not None and (move if side == "down" else -move) >= mv - 1e-9:
+        return f"move against: the coin is ${abs(move):,.2f} {'above' if move > 0 else 'below'} the Price To Beat"
+    return ""
+
+
+def sells(cfg) -> bool:
+    """Whether any sell condition is on."""
+    return any(getattr(cfg, k, 0) for k in ("sell_profit_usd", "sell_tp", "sell_sl", "sell_time_sec", "sell_move_usd"))
+
+
 def shares_for_book(cfg, step: int, streak_lost: float, asks: Sequence[tuple], max_price: float,
                     rate: float = DEFAULT_FEE_RATE, exponent: float = 1.0, wins_left: int = 0) -> Optional[float]:
     """Like shares_for, but priced on the real order book: a big bet climbs the asks (slippage), so a recover bet

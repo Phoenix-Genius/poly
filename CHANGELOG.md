@@ -4,6 +4,96 @@ Every change, newest first. See AGENTS.md for the rules (what / why / how / test
 
 ## [Unreleased]
 
+## [1.4.33] - 2026-11-30
+
+### ∞ Unlimited paper money
+- **What:** a paper bot's **Paper balance** can be empty (or 0) = **unlimited**. The bot never runs out of money,
+  so a losing streak goes on as long as it lasts; the ladder only ends at Max losses in a row. The balance, budget
+  left and the ladder's "left" show **∞**; the settings chip says "∞ unlimited". History's Balance column is then
+  the profit, so it goes below 0 after losses. The 🧪 Bulk form's "Paper balance each" takes 0 too. Not allowed with
+  Steps to survive or percent sizing (both size the bet from the money left); the form says so.
+- **Why:** the owner asked for it, to see how far a streak really goes and what it would cost without a ladder end.
+- **How:** `config.py`: `UNLIMITED = 1e12`, `BotConfig.paper_unlimited` (paper and Paper balance <= 0), checks in
+  `validate`. `engine.py`: `budget_left()` and `own_balance()` give `UNLIMITED`. `paper.py`: `PaperClient.unlimited`
+  lets a buy go past the balance, and `set_start` doesn't floor the balance at 0 then. `web.py`: the client's flag is
+  set when the bot is made and when settings are saved; `_budget()` (ladder view, simulation bankroll) gives
+  `UNLIMITED`; Bulk keeps a 0 Paper balance. `index.html`: `money()`/`moneyFull()` show 1e11 or more as ∞;
+  `paper_balance_usd` is in `ZERO_IS_OFF` (empty box = 0).
+- **Tests:** `tests/test_unlimited.py` (0 = unlimited, paper only; refused with percent / Steps to survive; 8 losses
+  in a row with no ladder end while a $30 bot ends at step 4; `set_start` keeps the profit; status, plan, switching
+  back and Bulk). All tests pass.
+
+### ▸▾ Collapse all / Expand all groups
+- **What:** above the bot list there are two buttons, **▸ Collapse all** and **▾ Expand all**, that close or open
+  every group box at once. They show only when the list has a group (▤ Group on). A group you closed now stays
+  closed even when the selected bot is in it; before, that group always opened again.
+- **Why:** the owner asked for it: with many bulk-test groups (alwaysUp, alwaysDown, Stallion…) the list is long.
+- **How:** `index.html`: `#groupFold` above `#bots`, its click handler sets every `groupOpen[key]` (saved in
+  localStorage `groupOpen`, as before) and each `<details>`'s `open`. `renderBots` hides it when there is no group.
+  `groupBox` force-opens the selected bot's group only when that group wasn't closed on purpose (`groupOpen[key] !== false`).
+- **Tests:** unit tests pass; the page script parses; checked in a headless browser (open, then after Collapse all).
+
+### ⏳ Loading spinners
+- **What:** while something loads, the page shows a spinning circle. A small "Loading…" badge appears at the top
+  of the page when any request takes more than 0.3 s. The History "Show all N" button turns into "Loading all N…",
+  and the all-bots 📋 History button and ⬇ Download CSV show a spinner until they are done. The Compare, Statistics,
+  chart and Rounds dialogs, the settings form, the bot page and the Run simulation button also show the spinner
+  next to their loading text.
+- **Why:** the owner asked for it: before, a slow load (all History, all-bots History) looked like nothing happened.
+- **How:** `index.html`: CSS `.spin` (`@keyframes spin`), `.loading-msg`, `#busy`; the JS `LOADING(text)` helper;
+  `api()` now wraps `apiCall()` and counts open requests in `busy()`. The badge shows after 300 ms and skips
+  `/status`, `/plan` and `/api/me`, the requests the page sends every second or while you type, so it doesn't flicker.
+  `histBar` shows the disabled spinner button while `histBusy`, so the every-second re-render keeps it.
+- **Tests:** unit tests pass (192); the page script parses; checked in a headless browser.
+
+### 📄 Preset name on the Bet mode card
+- **What:** the Bet mode card shows the preset's name next to Move / Side ("Move · 📄 AI suggested"). A preset you just
+  loaded shows at once as "loaded · not saved yet"; after Save it shows while the bot's settings still match it.
+- **Why:** the card only looked at the saved settings, so a loaded preset showed nothing until it was saved.
+
+### 💰 Sell before the round ends (paper)
+- **What:** a new **💰 Sell (paper)** card in Settings: **Take profit $** (selling every share now would make at
+  least $X over the cost, after both fees: walks the bids each check), **Take profit at** (best bid ≥ X), **Stop loss at** (best bid
+  ≤ Y), **Sell at ≤ s left** and **Sell if move against ≥ $** (the coin that far on the losing side of the Price To
+  Beat). While a bet is open the bot checks them every check interval; as soon as one is true it sells every share
+  into the live bids (all or nothing, taker fee paid) and the bet is over: it can bet again from the next round. A
+  sale with a profit counts as a win for the ladder (step 1), without one as a loss (step up, the loss added to the
+  streak). History shows "💰 sold 0.86" (hover: which condition), a ⚙️ chip shows the Sell settings. All off (the
+  default) = hold to the end, as before. Paper bots only for now: a live bot refuses Sell settings. The Simulation
+  doesn't model selling yet.
+- **Why:** the owner wants to buy with conditions and an amount and also sell with conditions, not only wait for the
+  result; chose all four conditions, counting by profit, paper first.
+- **How:** `strategy.walk_bids()` (a market sell, best bids first, fee taken; None when too thin),
+  `strategy.sell_reason()` (the first sell condition that is true) and `sells()`; `PaperClient.sell()` (closes the
+  position, proceeds to the balance); `Bot._check_sell()` in `_hold()` (best bid from the book, the coin's move
+  from the live TWAP and the bet's Price To Beat), and `_settle()` now goes through `_close()`, shared with a sale.
+  The bet keeps its market's fee rate. Trade log: new columns `exit` ("sold"), `sell_price`, `sell_reason`;
+  `result_by` "sold"; `fee` is buy + sell fee. `tools/review_bets.py` skips sold bets for edge. Config:
+  `sell_tp`, `sell_sl`, `sell_time_sec`, `sell_move_usd` (0 = off; checked in `validate()`).
+- **Tests:** new `tests/test_sell.py`: `walk_bids` (best first, fee, too thin), `sell_reason` per condition (the
+  move only against the bet's side), validation (stop loss below take profit, paper only), and the engine: take
+  profit sells and counts a win (payout, balance, position closed, no second bet that round), stop loss counts a
+  loss and steps up with the right streak, time left waits on thin bids then sells, no Sell setting holds.
+
+### 🧪 Bulk test: Fixed and Vary, made friendly
+- **What:** the Bulk test dialog is rebuilt in three parts. **Start from** a preset or a bot. **📌 Fixed**: the main
+  settings as real controls, filled from it and editable (coin, round length, Bet mode, Side mode or ≥ $ from beat,
+  Price from–to with "any", Time in the round begin–end, sizing and its amount, max losses, ladder end, result); every
+  bot gets them. **🔀 Vary**: pick a setting and simple controls make the values, shown as chips: **Time** = windows
+  of 30 s, 1:00… from–to of the round (e.g. 10 × 30 s for 5m), **Price** = buckets of 0.05–0.25 from–to (or only
+  Price to, from any), numbers = from/to/step or a list, choices = checkboxes. ＋ a second Vary makes every
+  combination. The group name is suggested (Time, Price, Move…), the preview lists every bot, and all-in warns that
+  the first loss ends each bot. Names: "Time 0:30-1:00", with a second Vary "Time 0:30-1:00 move30".
+- **Why:** the owner asked for a user-friendly bulk feature with fixed and varied settings (typing "10..40 step 10"
+  and picking a base bot to change one setting was hard; time windows had to be worked out in seconds left).
+- **How:** `static/index.html`: new dialog markup and `bkFixedHtml`/`bkDrawFixed` (Fixed, kept in `bkFixed`),
+  `BK_VARY` + `bkVaryHtml`/`bkDrawVary`/`bkValues` (Vary), `bkPriceKeys`/`bkTimeKeys` (Price and Time as the
+  condition settings, like the form's sliders), `bulkPlan()` (Fixed + each combination; coin and round length go as
+  the request's own `coin`/`timeframe`). The server's `/api/bulk` is unchanged.
+- **Tests:** a jsdom script drives the dialog (Fixed from a Move-mode bot, 10 time windows and their seconds left,
+  a Fixed edit to all-in, price any–0.75, two Varies = 30 bots, price buckets, only Price to, 15m windows); all unit
+  tests pass.
+
 ## [1.4.32] - 2026-11-23
 
 ### 🎚️ Price and Time are two-handle sliders
