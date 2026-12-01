@@ -302,7 +302,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(ctl.cfg.entry_mode, "side")             # simulate doesn't save
         ctl.put_settings(form)
         for rnd in rounds[:40]:                                  # the bot really paid 3 cents above the replay
-            _, side, price = entry_for(ctl.cfg, rnd)
+            _, side, price = entry_for(ctl.cfg, rnd)[:3]
             append_trade(ctl.cfg.trade_log, {"time": "2026-11-14 00:00:00", "round": rnd["slug"], "title": "t",
                                              "side": side, "step": 1, "shares": 10, "price": price + 0.03,
                                              "cost": 8, "fee": 0.1, "result": rnd["result"], "payout": 0, "pnl": 0,

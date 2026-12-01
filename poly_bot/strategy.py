@@ -315,6 +315,11 @@ class Ladder:
     ends: int = 0                  # ladder ends since the last Reset (stopped or reset by itself)
     cyc_bets: int = 0              # bets in the recovery cycle now open (a loss starts it, the win that clears it ends it)
     longest: int = 0               # the most bets in one cycle the bot came through since the last Reset (History's *N)
+    # Held / Bet in count only while the bot runs: the runs since `since` that are over, and the one going on now
+    run_secs: float = 0.0          # seconds the bot ran (runs that are over)
+    run_rounds: int = 0            # rounds those runs touched (each round once)
+    run_last: int = -1             # the last round counted (unix // round length), so a restart mid-round isn't twice
+    run_from: float = 0.0          # when the run going on now started (0 = stopped)
 
     def record(self, side: str, won: bool, profit: float, recover_wins: int = 1,
                base_profit: Optional[float] = None) -> None:
@@ -364,6 +369,34 @@ class Ladder:
         """Accept the streak's loss and start again at step 1 (pnl and counts stay)."""
         self.step, self.streak_lost, self.base, self.wins_left = 1, 0.0, 0.0, 0
         self.cyc_bets = 0                             # the cycle didn't come through: not a longest
+
+    def run_start(self, now: float) -> None:
+        if not self.run_from:
+            self.run_from = now
+
+    def run_stop(self, now: float, round_len: int) -> None:
+        """The run going on is over: add its time and rounds to the counts."""
+        if self.run_from:
+            self.run_secs += max(0.0, now - self.run_from)
+            n, self.run_last = self._rounds(self.run_from, now, round_len)
+            self.run_rounds += n
+            self.run_from = 0.0
+
+    def _rounds(self, a: float, b: float, round_len: int) -> tuple[int, int]:
+        first, last = max(int(a // round_len), self.run_last + 1), int(b // round_len)
+        return (last - first + 1, last) if last >= first else (0, self.run_last)
+
+    def held_secs(self, now: float) -> Optional[float]:
+        """How long the bot has run since the last Reset (stopped time not counted); None before its first Start."""
+        if not self.since and not self.run_from:
+            return None
+        return self.run_secs + (max(0.0, now - self.run_from) if self.run_from else 0.0)
+
+    def held_rounds(self, now: float, round_len: int) -> Optional[int]:
+        """Rounds the bot was running in since the last Reset (Bet in's rounds); None before its first Start."""
+        if not self.since and not self.run_from:
+            return None
+        return self.run_rounds + (self._rounds(self.run_from, now, round_len)[0] if self.run_from else 0)
 
     def to_dict(self) -> dict:
         return asdict(self)

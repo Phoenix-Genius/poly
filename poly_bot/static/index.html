@@ -785,11 +785,11 @@ async function loadBots() {
 // lost = amber, the current one = red. A step past the budget gets no pip; the bar just ends full.
 // how long the bot has held since its first Start after the last Reset: "2d 7h", "5h 12m", "14m"
 // Wins / Losses tile: "rounds / bets rounds - %" since the held time started (rounds = round starts since then)
+// Bet in: rounds the bot was running in since the last Reset (stopped time not counted) / bets placed in them
 function betInRounds(s) {
-  const sec = ROUND_SEC[s.settings.timeframe], now = Date.now() / 1000;
-  if (!s.held_since || !sec) return "–";
+  if (s.held_rounds == null) return "–";
   const bets = (s.wins || 0) + (s.losses || 0) + (s.bet ? 1 : 0);
-  const rounds = Math.max(bets, Math.floor(now / sec) - Math.floor(s.held_since / sec) + 1);
+  const rounds = Math.max(bets, s.held_rounds, 1);
   return `${rounds}/${bets} <small>rounds</small> - ${Math.round(bets / rounds * 100)}%`;
 }
 function winPct(w, l, style = "") {   // " · 74%" wins out of all bets; "" with no bets
@@ -800,9 +800,10 @@ function mmss(sec) {
   sec = Math.max(0, Math.round(sec));
   return sec < 60 ? `${sec}s` : sec < 3600 ? `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, "0")}s` : `${Math.floor(sec / 3600)}h ${String(Math.floor(sec % 3600 / 60)).padStart(2, "0")}m`;
 }
-function heldFor(since) {
-  if (!since) return "";
-  const m = Math.max(0, Math.floor((Date.now() / 1000 - since) / 60)), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60);
+// Held: how long the bot ran since the last Reset (seconds; stopped time not counted)
+function heldFor(secs) {
+  if (secs == null) return "";
+  const m = Math.max(0, Math.floor(secs / 60)), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60);
   return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
 }
 function stepPips(step, fits) {
@@ -1389,7 +1390,7 @@ const CMP_COLS = [
   {k: "worst_streak", t: "Worst L-streak", f: r => r.worst_streak},
   {k: "ladder_ends", t: "💥 Ends", f: r => `<span class="${r.ladder_ends ? "neg" : ""}">${r.ladder_ends}</span>`},
   {k: "longest", t: "🪜 Longest", f: r => r.longest},
-  {k: "held_since", t: "⏱ Held", f: r => heldFor(r.held_since) || "–"},
+  {k: "held_since", t: "⏱ Held", f: r => heldFor(r.held_secs) || "–"},
 ];
 async function compareDlg(title, ids) {
   cmp = {...cmp, title, ids};
@@ -1403,7 +1404,7 @@ $("#cmpReload").onclick = () => compareDlg(cmp.title, cmp.ids);
 function renderCompare() {
   const rows = cmp.rows, skip = ["bot_name", "paper_balance_usd"];
   const vary = Object.keys(rows[0]?.settings || {}).filter(k => !skip.includes(k) && new Set(rows.map(r => JSON.stringify(r.settings[k]))).size > 1);
-  const key = cmp.sort, val = r => key.startsWith("set:") ? r.settings[key.slice(4)] : key === "name" ? r.name : key === "held_since" ? -(r.held_since || 0) : r[key];
+  const key = cmp.sort, val = r => key.startsWith("set:") ? r.settings[key.slice(4)] : key === "name" ? r.name : key === "held_since" ? (r.held_secs || 0) : r[key];
   const sorted = [...rows].sort((a, b) => { const x = val(a), y = val(b);
     if (x == null) return 1; if (y == null) return -1;
     return (x > y ? 1 : x < y ? -1 : 0) * (cmp.desc ? -1 : 1); });
@@ -1818,11 +1819,11 @@ function render() {
     </div>
     <div class="tiles">
       <div class="tile money-tile" style="--tone:var(--accent)"><div class="mt-top"><div class="mt-part" data-chart="budget"><div class="k" title="Click: the chart over time · ${budgetOf(s) > 0 ? "This bot's own money: Budget + profit since Reset, with the open bet at what it's worth now" : "The account's cash plus this bot's open bet at what it's worth now"}">💰 ${budgetOf(s) > 0 ? "Budget balance" : "Balance"}${s.unclaimed ? " · " + money(s.unclaimed) + " to claim" : ""}</div><div class="v num">${money(s.balance)}</div>${!(budgetOf(s) > 0) && s.bet && s.wallet != null ? `<div class="muted" style="font-size:11px">cash ${money(s.wallet)} · in bet ${money(s.balance - s.wallet)}</div>` : ""}${budgetOf(s) > 0 && s.wallet != null && s.wallet + 0.005 < s.balance ? `<div class="neg" style="font-size:11px">the account has only ${money(s.wallet)}</div>` : ""}</div>${budgetOf(s) > 0 ? `<div class="mt-part mt-right" ${s.network === "live" ? 'data-chart="account"' : ""}><div class="k" title="${s.network === "live" ? "Click: the chart over time · " : ""}The whole Polymarket account, like Polymarket's Portfolio: cash plus what the open bets (of every bot on it) and unclaimed wins are worth now">🏦 ${s.network === "live" ? "Account portfolio" : "Paper portfolio"}</div><div class="v num">${s.portfolio ? money(s.portfolio.total) : s.wallet == null ? "–" : money(s.wallet)}</div>${s.portfolio ? `<div class="muted" style="font-size:11px">cash ${money(s.portfolio.cash)}${s.portfolio.positions > 0.005 ? ` · in bets ${money(s.portfolio.positions)}` : ""}</div>` : ""}</div>` : ""}</div><div class="wl-stats"><span>📊 Profit since Reset</span><b class="${tone(s.pnl)}">${money(s.pnl, true)}</b><span>🎯 Until earn${s.settings.stop_profit_usd > 0 ? " " + money(s.settings.stop_profit_usd) : ""}</span><b>${!(s.settings.stop_profit_usd > 0) ? '<small>off</small>' : s.until_earn_left > 0 ? money(s.until_earn_left) + ' <small>to go</small>' : '<span class="pos">✅ reached</span>'}</b></div><div class="mt-step"><div class="k">🪜 ${stepLabel}${s.streak_lost ? " · lost " + money(s.streak_lost) : ""}${s.wins_left > 1 || (s.wins_left && s.settings.recover_wins > 1) ? ` · ${s.wins_left} win${s.wins_left > 1 ? "s" : ""} to clear` : ""}</div><div class="steps">${stepBar}</div></div></div>
-      <div class="tile wide"><div class="k">📊 Statistics <small class="muted" style="font-weight:400">· click a row for details</small></div><div class="wl-stats stat-rows" style="border-top:0;padding-top:0" title="Wins / Losses: every bet in History, with the share won; the small line counts since the last Reset. Held: how long since the bot was first started after the last Reset. Ladder ends: how often since then a bet couldn't be paid, so the streak's loss was taken (When the ladder ends: reset) or the bot stopped. Longest ladder: the most bets in one recovery cycle (first loss until the win that clears the debt, History's *N) the bot came through since Reset; a cycle a ladder end cut off doesn't count">
+      <div class="tile wide"><div class="k">📊 Statistics <small class="muted" style="font-weight:400">· click a row for details</small></div><div class="wl-stats stat-rows" style="border-top:0;padding-top:0" title="Wins / Losses: every bet in History, with the share won; the small line counts since the last Reset. Held: how long the bot has been running since the last Reset (time stopped isn't counted). Ladder ends: how often since then a bet couldn't be paid, so the streak's loss was taken (When the ladder ends: reset) or the bot stopped. Longest ladder: the most bets in one recovery cycle (first loss until the win that clears the debt, History's *N) the bot came through since Reset; a cycle a ladder end cut off doesn't count">
         <span data-stat="wl">✅ Wins / ❌ Losses</span><b data-stat="wl">${s.all_wins ?? s.wins} / ${s.all_losses ?? s.losses}${winPct(s.all_wins ?? s.wins, s.all_losses ?? s.losses)}</b>
         ${s.all_wins != null && (s.all_wins !== s.wins || s.all_losses !== s.losses) ? `<span class="sub" data-stat="wl">since Reset</span><b data-stat="wl"><small>${s.wins} / ${s.losses}${winPct(s.wins, s.losses).replace(/<\/?small[^>]*>/g, "")}</small></b>` : ""}
-        <span data-stat="held">⏱ Held</span><b data-stat="held">${s.held_since ? heldFor(s.held_since) : "–"}</b>
-        <span data-stat="betin" title="Rounds since the bot was first started after the last Reset / bets it placed in them (open bet included)">🎲 Bet in</span><b data-stat="betin">${betInRounds(s)}</b>
+        <span data-stat="held">⏱ Held</span><b data-stat="held">${s.held_secs != null ? heldFor(s.held_secs) : "–"}</b>
+        <span data-stat="betin" title="Rounds the bot was running in since the last Reset (stopped time not counted) / bets it placed in them (open bet included)">🎲 Bet in</span><b data-stat="betin">${betInRounds(s)}</b>
         <span title="Average time into the round when the bot bought, over its bets since Reset (open bet included); the small text is the average time left (History's Left)" data-stat="entry">⏳ Avg entry</span><b data-stat="entry">${s.avg_entry ? `${mmss(s.avg_entry.in)} <small>in · ${mmss(s.avg_entry.left)} left</small>` : "–"}</b>
         <span data-stat="ends">💥 Ladder ends</span><b data-stat="ends" class="${s.ladder_ends ? "neg" : "pos"}">${s.ladder_ends || 0}</b>
         <span data-stat="ladder">🪜 Longest ladder</span><b data-stat="ladder">${s.longest || 0} <small>bets</small>${s.cycle_bets ? ` <small class="now">now ${s.cycle_bets}</small>` : ""}</b></div></div>
@@ -2026,7 +2027,7 @@ function simLogHtml(r) {
     if (!t.event) { lastPaid = t.paid_at; return t; }
     return {...t, paid_at: lastPaid};
   }).reverse().map(t => {
-    if (t.event) return `<tr class="ev ${t.event === "ladder_end" ? "ev-ladder_end" : ""}"><td></td><td></td><td class="l num">${t.paid_at ? jst(t.paid_at) : ""}</td><td class="l" colspan="19">${t.event === "broke" ? "⛔ Budget used up: the run stops" : "🪜 Ladder ended: back to step 1"}</td></tr>`;
+    if (t.event) return `<tr class="ev ${t.event === "ladder_end" ? "ev-ladder_end" : ""}"><td></td><td></td><td class="l num">${t.paid_at ? jst(t.paid_at) : ""}</td><td class="l" colspan="20">${t.event === "broke" ? "⛔ Budget used up: the run stops" : "🪜 Ladder ended: back to step 1"}</td></tr>`;
     const title = t.round ? etTitle(t.round, t.end) : "";
     const slip = Math.max(0, (t.price - (t.best ?? t.price)) * t.shares);
     const costs = t.cost ? ((t.fee + slip) / t.cost * 100).toFixed(1) + "%" : dash;
@@ -2037,7 +2038,7 @@ function simLogHtml(r) {
       <td class="l" data-no-i18n>${t.slug ? `<a href="https://polymarket.com/event/${esc(t.slug)}" target="_blank" rel="noopener" title="${esc(title)}">${esc(shortRound(title, t.slug))}</a>` : dash}${t.missed ? ` <span class="muted" title="${esc(t.missed)} round(s) missed since the previous bet">(${esc(t.missed)})</span>` : ""}</td>
       <td class="num" title="Not in the replay's data">${dash}</td><td class="num ${t.win ? "pos" : "neg"}">${t.round ? `${t.end - t.round - t.at}s` : dash}</td>
       <td class="l">${t.side ? sideArrow(t.side) : dash}</td>${moveDiffTd(t, t.move_bet)}${moveDiffTd(t, t.move_end)}
-      <td class="num">${t.best != null ? (+t.best).toFixed(3) : dash}</td><td class="num">${(+t.price).toFixed(3)}</td><td class="num">${sharesTxt(t.shares)}</td><td class="num">${money(t.cost)}</td>
+      ${entryTd(t.entry)}<td class="num">${t.best != null ? (+t.best).toFixed(3) : dash}</td><td class="num">${(+t.price).toFixed(3)}</td><td class="num">${sharesTxt(t.shares)}</td><td class="num">${money(t.cost)}</td>
       <td class="num neg">${slip > 0.005 ? money(-slip) : "$0.00"}</td><td class="num neg">${+t.fee ? money(-t.fee) : "$0.00"}</td><td class="num">${costs}</td>
       <td class="l">${t.win ? '<span class="pos">✅ win</span>' : '<span class="neg">❌ loss</span>'}</td>
       <td class="num">${money(t.payout)}</td>${stepTd(t, marks.get(t))}<td class="num ${tone(t.pnl)}"><b>${money(t.pnl, true)}</b></td>
@@ -2257,11 +2258,18 @@ function fastTd(t) {
     `${mine == null ? "" : `: our TWAP ${sgn(mine)}`} vs official ${sgn(off)} from the Price To Beat`;
   return `<td class="num ${same ? "pos" : "neg"}" title="${esc(tip)}">${same ? "✓" : "✗"}${gap}</td>`;
 }
+// Entry: the way the bought side's price came into the bot's Price range (strategy.EntryTracker); "" = an older bet
+function entryTd(e) {
+  if (!e) return '<td class="l"><span class="muted">–</span></td>';
+  if (e === "below") return '<td class="l" title="The price was under the Price range and rose into it">↗ below</td>';
+  if (e === "above") return '<td class="l" title="The price was over the Price range and fell into it">↘ above</td>';
+  return '<td class="l"><span class="muted" title="Unknown: the price hadn\'t been outside the Price range yet (e.g. the bot started mid-round)">? unknown</span></td>';
+}
 // History's table head, shared by the bot's History and the simulation's run 1
 const historyHead = () => `<div class="scroll"><table><tr><th title="Bet number, oldest first">#</th><th class="l" title="When the bet was bought (JST)">Bet at</th><th class="l">Paid out (JST)</th><th class="l" title="The round. (2) = rounds missed since the previous bet's round: no bet in them (no side passed, waiting for a result, or the bot was stopped)">Round</th><th title="Everything traded in the round (USDC), from Polymarket once the round is over">Volume</th><th title="Seconds left in the round when the bet was bought">Left</th><th class="l">Bet</th>
       <th title="Where the coin was when the bet was bought, against the round's real Price To Beat (Polymarket's official 60-second TWAP once published). Green = the bet's side">Move at bet</th>
       <th title="How the round ended, on the prices Polymarket settled it on (Chainlink's 60-second TWAP): final price minus the official Price To Beat. Green = the bet's way. A dash until Polymarket publishes them">Move at end</th>
-      <th title="Best price on the book when the bot decided">Best</th><th title="Average price actually paid">Price</th><th>Shares</th><th>Cost</th>
+      <th class="l" title="Price entry: the way the bought side's price came into the Price range (from-to; empty = 0.50-0.95). below = it rose into it, above = it fell into it, unknown = it hadn't been outside the range yet. 0.02 outside the range counts">Entry</th><th title="Best price on the book when the bot decided">Best</th><th title="Average price actually paid">Price</th><th>Shares</th><th>Cost</th>
       <th title="Paid above the best price because the bet walked the order book">Slippage</th><th title="Polymarket's fee on this bet">Fee</th><th title="Fee and slippage as a share of the bet">Costs</th>
       <th class="l">Result</th><th>Payout</th><th>Step</th><th>Net</th><th>Total</th><th>Balance</th></tr>`;
 function historyTable(trades, events = [], total = trades.length) {
@@ -2278,9 +2286,9 @@ function historyTable(trades, events = [], total = trades.length) {
   let n = total;                         // bets numbered from the oldest (#1); log rows get no number
   const marks = cycleMarks([...rows].reverse(), t => t.side === t.result, t => t.event && ["reset", "paper_reset", "ladder_end"].includes(t.kind), status?.settings);
   return `${historyHead()}
-    ${rows.map(t => t.event ? `<tr class="ev ev-${esc(t.kind)}"><td></td><td></td><td class="l num">${esc(t.time.slice(5, 19))}</td><td class="l" colspan="19">${t.kind === "settings" ? "⚙️" : t.kind === "ladder_end" ? "🪜" : t.kind === "result_fixed" ? "⚠️" : "↺"} ${esc(t.text)}</td></tr>` : `<tr data-hk="${esc(histKey(t))}" class="${histMarked.has(histKey(t)) ? "rd-mark" : ""}"><td class="num ${t.side === t.result ? "pos" : "neg"}"><b>${n--}</b></td>${betAtTd(t)}<td class="l num">${esc(t.time.slice(5, 19))}</td><td class="l" data-no-i18n><a href="https://polymarket.com/event/${esc(t.round)}" target="_blank" rel="noopener" title="${esc(t.title)}">${esc(shortRound(t.title, t.round))}</a>${t.missed ? ` <span class="muted" title="${esc(t.missed)} round(s) missed since the previous bet">(${esc(t.missed)})</span>` : ""}</td>
+    ${rows.map(t => t.event ? `<tr class="ev ev-${esc(t.kind)}"><td></td><td></td><td class="l num">${esc(t.time.slice(5, 19))}</td><td class="l" colspan="20">${t.kind === "settings" ? "⚙️" : t.kind === "ladder_end" ? "🪜" : t.kind === "result_fixed" ? "⚠️" : "↺"} ${esc(t.text)}</td></tr>` : `<tr data-hk="${esc(histKey(t))}" class="${histMarked.has(histKey(t)) ? "rd-mark" : ""}"><td class="num ${t.side === t.result ? "pos" : "neg"}"><b>${n--}</b></td>${betAtTd(t)}<td class="l num">${esc(t.time.slice(5, 19))}</td><td class="l" data-no-i18n><a href="https://polymarket.com/event/${esc(t.round)}" target="_blank" rel="noopener" title="${esc(t.title)}">${esc(shortRound(t.title, t.round))}</a>${t.missed ? ` <span class="muted" title="${esc(t.missed)} round(s) missed since the previous bet">(${esc(t.missed)})</span>` : ""}</td>
       <td class="num">${t.volume === "" || t.volume == null ? dash : money(t.volume)}</td>${leftTd(t, t.side === t.result)}<td class="l">${sideArrow(t.side)}</td>${moveTd(t, t.coin_at_bet, +t.twap_beat || t.beat)}${moveTd(t, t.twap_end, t.twap_beat)}
-      <td class="num">${t.best_price ? (+t.best_price).toFixed(3) : dash}</td><td class="num">${(+t.price).toFixed(3)}</td><td class="num">${sharesTxt(t.shares)}</td><td class="num">${money(t.cost)}</td>
+      ${entryTd(t.entry)}<td class="num">${t.best_price ? (+t.best_price).toFixed(3) : dash}</td><td class="num">${(+t.price).toFixed(3)}</td><td class="num">${sharesTxt(t.shares)}</td><td class="num">${money(t.cost)}</td>
       <td class="num neg">${slip(t)}</td><td class="num neg">${+t.fee ? money(-t.fee) : "$0.00"}</td><td class="num">${costs(t)}</td>
       <td class="l">${soldTd(t) || (t.side === t.result ? '<span class="pos">✅ win</span>' : '<span class="neg">❌ loss</span>')}</td>
       <td class="num">${money(t.payout)}</td>${stepTd(t, marks.get(t))}<td class="num ${tone(t.pnl)}"><b>${money(t.pnl, true)}</b></td>
@@ -2473,11 +2481,11 @@ function ahRender() {
                                     t => t.event && ["reset", "paper_reset", "ladder_end"].includes(t.kind), bot?.settings)) marks.set(t, m);
   }
   $("#ahNote").textContent = `${rows.length} bets shown` + (d.bet_count > d.bets.length ? ` (the newest ${d.bets.length} of ${d.bet_count})` : "") + ". Times JST.";
-  $("#ahBets").innerHTML = `<table><tr><th class="l">Paid out</th><th class="l">Bet at</th><th class="l">Bot</th><th class="l">Round</th><th class="l">Bet</th><th>Price</th><th>Shares</th><th>Cost</th><th>Fee</th><th class="l">Result</th><th>Payout</th><th>Step</th><th>Net</th><th>Bot total</th></tr>
+  $("#ahBets").innerHTML = `<table><tr><th class="l">Paid out</th><th class="l">Bet at</th><th class="l">Bot</th><th class="l">Round</th><th class="l">Bet</th><th class="l" title="Price entry: the way the bought side's price came into the bot's Price range (below = rose into it, above = fell into it, unknown = it hadn't been outside it yet)">Entry</th><th>Price</th><th>Shares</th><th>Cost</th><th>Fee</th><th class="l">Result</th><th>Payout</th><th>Step</th><th>Net</th><th>Bot total</th></tr>
     ${rows.map(t => { const won = t.result && t.result === t.side;
       return `<tr data-hk="${esc(t.bot + "|" + t.round)}" class="${histMarked.has(t.bot + "|" + t.round) ? "rd-mark" : ""}"><td class="l num">${esc(t.time)}</td><td class="l num">${esc((t.placed || "").slice(11))}</td><td class="l" data-no-i18n>${esc(t.bot_name)}</td>
       <td class="l"><a href="https://polymarket.com/event/${esc(t.round)}" target="_blank" rel="noopener" title="${esc(t.title || "")}">${esc(shortRound(t.title || t.round, t.round))}</a></td>
-      <td class="l">${sideArrow(t.side)}</td><td class="num">${(+t.price).toFixed(3)}</td><td class="num">${sharesTxt(t.shares)}</td>
+      <td class="l">${sideArrow(t.side)}</td>${entryTd(t.entry)}<td class="num">${(+t.price).toFixed(3)}</td><td class="num">${sharesTxt(t.shares)}</td>
       <td class="num">${money(t.cost)}</td><td class="num">${money(t.fee)}</td><td class="l">${soldTd(t) || (t.result ? (won ? '<span class="pos">✅ win</span>' : '<span class="neg">❌ loss</span>') : "–")}</td>
       <td class="num">${money(t.payout)}</td>${stepTd(t, marks.get(t))}<td class="num ${tone(t.pnl)}"><b>${money(t.pnl, true)}</b></td><td class="num ${tone(t.total_pnl)}">${money(t.total_pnl, true)}</td></tr>`; }).join("")}</table>`;
 }
@@ -2742,13 +2750,13 @@ function renderStats() {
     out.push(`<h4>By hour (JST, when bought)</h4>${stGroup(w.by_hour, "Hour", k => `${String(k).padStart(2, "0")}:00`)}`);
   } else if (statTab === "held") {
     const h = d.held;
-    out.push(`<div class="rd-stats">${[stBox("Held since (JST)", h.since ? esc(fmtWhen(h.since)) : "–"), stBox("Held for", h.secs != null ? heldFor(h.since) : "–"),
+    out.push(`<div class="rd-stats">${[stBox("Held since (JST)", h.since ? esc(fmtWhen(h.since)) : "–"), stBox("Held for", h.secs != null ? heldFor(h.secs) : "–", "", "Running time only: time stopped isn't counted"),
       stBox("First bet", stWhen(h.first)), stBox("Last bet", stWhen(h.last)), stBox("Days with bets", h.by_day.length)].join("")}</div>`);
     out.push(`<h4>By day (JST)</h4>${stGroup(h.by_day, "Day")}`);
     out.push(`<h4>Resets</h4>${h.resets.length ? `<div class="scroll"><table><tr><th class="l">When (JST)</th><th class="l">What</th></tr>${[...h.resets].reverse().map(r => `<tr><td class="l num">${stWhen(r.time)}</td><td class="l">${esc(r.text)}</td></tr>`).join("")}</table></div>` : `<p class="muted">No Reset logged.</p>`}`);
   } else if (statTab === "betin") {
     const b = d.bet_in;
-    out.push(`<div class="rd-stats">${[stBox("Rounds since Reset", b.rounds ?? "–"), stBox("Bets", b.bets), stBox("Bet in", b.rounds ? stPct(b.bets, b.rounds) : "–"),
+    out.push(`<div class="rd-stats">${[stBox("Rounds run since Reset", b.rounds ?? "–", "", "Rounds the bot was running in: time stopped isn't counted"), stBox("Bets", b.bets), stBox("Bet in", b.rounds ? stPct(b.bets, b.rounds) : "–"),
       stBox("Rounds missed between bets", b.missed), stBox("Longest gap", b.longest_gap ? `${b.longest_gap.len} rounds` : "–", "", b.longest_gap ? `before bet #${b.longest_gap.before} (${b.longest_gap.at})` : "")].join("")}</div>`);
     out.push(`<h4>Rounds skipped between two bets</h4><p class="note muted">0 = the next round right away. ${b.longest_gap ? `Longest: ${b.longest_gap.len} rounds before bet #${b.longest_gap.before} (${stWhen(b.longest_gap.at)}).` : ""}</p>${stDist(b.gaps, "Rounds skipped")}`);
   } else if (statTab === "entry") {

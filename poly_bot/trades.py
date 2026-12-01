@@ -6,7 +6,7 @@ from pathlib import Path
 
 COLUMNS = ["time", "round", "title", "side", "step", "shares", "price", "cost", "fee", "result", "payout", "pnl",
            "total_pnl", "balance", "placed", "held_sec", "best_price", "slippage", "beat", "coin_at_bet", "coin_end", "result_by", "fast_move",
-           "exit", "sell_price", "sell_reason"]
+           "exit", "sell_price", "sell_reason", "entry"]
 # placed      when the bet was bought (JST); time is when it was paid out
 # held_sec    seconds from buying to the payout (the round plus Polymarket's wait for the result)
 # best_price  the best ask when the bot decided; price is the average actually paid
@@ -21,6 +21,8 @@ COLUMNS = ["time", "round", "title", "side", "step", "shares", "price", "cost", 
 #             A sold bet's result is the side if the sale made a profit, else the other side (how the ladder
 #             counted it), not the round's real outcome; payout is what the sale brought in after the fee.
 # sell_price  a sold bet's average sell price; sell_reason: which Sell condition sold it
+# entry       the way the bought side's price came into the bot's Price range: "below", "above" or "unknown"
+#             (it hadn't been outside the range yet, e.g. the bot started mid-round)
 # Rows written before these columns existed have them empty.
 
 

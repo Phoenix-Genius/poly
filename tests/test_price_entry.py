@@ -150,6 +150,7 @@ class BotTest(unittest.TestCase):
         self.assertIsNone(bot.bet)
         self.step(bot, 0.33)                                       # and back up into the range
         self.assertEqual((bot.bet["side"], bot.bet["price"]), ("up", 0.33))
+        self.assertEqual(bot.bet["entry"], "below")                # kept for History's Entry column
 
     def test_from_above_bets_the_first_fall_into_the_range(self):
         self.clock.t -= 20                                         # running in the round before: the next is watched
@@ -157,6 +158,7 @@ class BotTest(unittest.TestCase):
         self.step(bot, 0.50, secs=0)
         self.step(bot, 0.37, secs=25)                              # first check of the round 5 s in, already inside
         self.assertEqual(bot.bet["side"], "up")                    # the 0.50 seed at the start: from above
+        self.assertEqual(bot.bet["entry"], "above")
 
     def test_started_mid_round_the_way_is_unknown(self):
         bot = self.make("from_above")
@@ -169,9 +171,11 @@ class ReplayTest(unittest.TestCase):
     def test_simulation_uses_the_same_rule(self):
         from poly_bot.simulate import entry_for
         fall = {"start": 0, "end": 300, "result": "up", "h": [[0, 0.5], [60, 0.35], [120, 0.2], [180, 0.36], [300, 0.4]]}
-        t, side, _ = entry_for(cfg("from_above"), fall, "up")
+        t, side, _ = entry_for(cfg("from_above"), fall, "up")[:3]
         self.assertLess(t, 70)                                     # the first fall from 0.50
-        t, side, _ = entry_for(cfg("from_below"), fall, "up")
+        self.assertEqual(entry_for(cfg("from_above"), fall, "up")[3], "above")   # History's Entry column
+        t, side, _, came = entry_for(cfg("from_below"), fall, "up")
+        self.assertEqual(came, "below")
         self.assertGreater(t, 150)                                 # after the dip to 0.20, on the way back up
         self.assertIsNone(entry_for(cfg("from_below"), {**fall, "h": [[0, 0.5], [300, 0.33]]}, "up"))
 

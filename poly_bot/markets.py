@@ -33,6 +33,11 @@ class MarketError(RuntimeError):
     """Polymarket couldn't be reached or answered something unexpected (the bot retries)."""
 
 
+ROUNDS_TTL = 5.0         # seconds a round list / last result is shared by every bot (Polymarket rate-limits: 429)
+ASKS_TTL = 1.0           # seconds a round's best asks are shared
+ERROR_TTL = 2.0          # a failed answer is kept this long, so the bots don't all ask again at once
+
+
 def get_json(url: str, params: Optional[dict] = None, timeout: float = 10.0, tries: int = 2):
     """GET a JSON answer; a server error (5xx) or a timeout is retried once."""
     if params:
@@ -129,6 +134,8 @@ class Polymarket:
         self._series: dict[tuple, Optional[str]] = {}
         self._results: dict[str, str] = {}       # slug -> result, final once known
         self._lock = threading.Lock()
+        self._cache: dict = {}                   # key -> (expires, value, error): answers shared by every bot
+        self._key_locks: dict = {}               # key -> lock, so 200 bots asking at once make one request
         from .prices import PriceFeed
         from .instance import ROOT
         from .volume import RoundPrices, RoundVolumes, VolumeFeed
@@ -143,7 +150,8 @@ class Polymarket:
             if key in self._series and self._series[key]:
                 return self._series[key]
         slug = f"{coin.lower()}-up-or-down-{SERIES_TF[timeframe]}"
-        found = get_json(f"{GAMMA}/series", {"slug": slug})
+        # one request for every bot that starts at once (an app restart starts them all); kept while it's found
+        found = self._cached(("series", slug), 3600, lambda: get_json(f"{GAMMA}/series", {"slug": slug}))
         sid = str(found[0]["id"]) if found else None
         with self._lock:
             self._series[key] = sid
@@ -151,8 +159,39 @@ class Polymarket:
             raise ValueError(f"Polymarket has no {timeframe} Up or Down rounds for {coin}")
         return sid
 
+    def _cached(self, key, ttl: float, fetch, until: Optional[float] = None):
+        """fetch() once per `ttl` seconds (or until `until`, if sooner) for every bot that asks; an error is kept
+        for ERROR_TTL so a refusal (429 Too Many Requests) isn't asked again by each bot at once."""
+        with self._lock:
+            lock = self._key_locks.setdefault(key, threading.Lock())
+        with lock:
+            now = self.clock()
+            hit = self._cache.get(key)
+            if hit and now < hit[0]:
+                if hit[2] is not None:
+                    raise hit[2]
+                return hit[1]
+            try:
+                value = fetch()
+            except MarketError as e:
+                self._cache[key] = (now + ERROR_TTL, None, e)
+                raise
+            end = now + ttl
+            if callable(until):
+                end = min(end, until(value) or end)
+            self._cache[key] = (end, value, None)
+            if len(self._cache) > 5000:            # old rounds' prices: drop what has expired
+                self._cache = {k: v for k, v in self._cache.items() if v[0] > now}
+            return value
+
     def open_rounds(self, coin: str, timeframe: str, limit: int = 3) -> list[Round]:
-        """The rounds that haven't ended yet, soonest first (the current one, then the next ones)."""
+        """The rounds that haven't ended yet, soonest first (the current one, then the next ones). Shared by every
+        bot for ROUNDS_TTL seconds, and asked again as soon as the first of them ends."""
+        return self._cached(("rounds", coin.upper(), timeframe, limit), ROUNDS_TTL,
+                            lambda: self._open_rounds(coin, timeframe, limit),
+                            until=lambda rs: rs[0].end if rs else None)
+
+    def _open_rounds(self, coin: str, timeframe: str, limit: int) -> list[Round]:
         events = get_json(f"{GAMMA}/events", {"series_id": self.series_id(coin, timeframe),
                                                "end_date_min": iso(self.clock()), "closed": "false",
                                                "order": "endDate", "ascending": "true", "limit": limit})
@@ -238,7 +277,10 @@ class Polymarket:
         return "up" if tok == r.up_token else ("down" if tok == r.down_token else None)
 
     def last_result(self, coin: str, timeframe: str) -> Optional[tuple[str, str]]:
-        """(slug, "up"/"down") of the most recent round that has resolved, or None."""
+        """(slug, "up"/"down") of the most recent round that has resolved, or None. Shared for ROUNDS_TTL seconds."""
+        return self._cached(("last", coin.upper(), timeframe), ROUNDS_TTL, lambda: self._last_result(coin, timeframe))
+
+    def _last_result(self, coin: str, timeframe: str) -> Optional[tuple[str, str]]:
         events = get_json(f"{GAMMA}/events", {"series_id": self.series_id(coin, timeframe), "closed": "true",
                                                "end_date_max": iso(self.clock()), "order": "endDate",
                                                "ascending": "false", "limit": 3})
@@ -259,7 +301,11 @@ class Polymarket:
         return {"asks": asks, "bids": bids}
 
     def best_asks(self, r: Round) -> dict:
-        """Best ask of each side: {"up": 0.51, "down": 0.50} (None for an empty side)."""
+        """Best ask of each side: {"up": 0.51, "down": 0.50} (None for an empty side). Shared for ASKS_TTL seconds:
+        every bot checks about once a second anyway."""
+        return dict(self._cached(("asks", r.slug), ASKS_TTL, lambda: self._best_asks(r)))
+
+    def _best_asks(self, r: Round) -> dict:
         out = {}
         for side in ("up", "down"):
             asks = self.book(r.token(side))["asks"]

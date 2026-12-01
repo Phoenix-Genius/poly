@@ -103,7 +103,7 @@ FIELDS: dict[str, tuple] = {
     # --- conditions (both Bet modes) ----------------------------------------------------------------------------------------
     "cond_move_usd": (10.0, "number", None, "≥ $ from beat",
                       "Move mode (always on there; side mode has no Move): bet the way the coin moved, once its live "
-                      "price (Chainlink, what the round settles on) is this many dollars above the round's Price To "
+                      "price (Binance, which follows the Chainlink price the round settles on) is this many dollars above the round's Price To "
                       "Beat (Up) or below it (Down), e.g. 10 for BTC. Checked on the price right now, not the highest "
                       "it reached."),
     "cond_price": ("and", "select", COND_OPS, "Price",

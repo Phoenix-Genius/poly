@@ -118,8 +118,11 @@ def _cycles(rows: list[dict], ends_at: list[str], recover_wins) -> tuple[list[di
 
 
 def stats_detail(trades: list[dict], events: list[dict], since: float, recover_wins: int = 1,
-                 round_len: int = 300, now: Optional[float] = None) -> dict:
-    """trades: History rows oldest first, with with_gaps()' "missed" and "bet_left"; events: read_events()."""
+                 round_len: int = 300, now: Optional[float] = None, held_secs: Optional[float] = None,
+                 held_rounds: Optional[int] = None) -> dict:
+    """trades: History rows oldest first, with with_gaps()' "missed" and "bet_left"; events: read_events().
+    held_secs / held_rounds: the bot's running time and the rounds it ran in since `since` (stopped time not
+    counted, Ladder.held_secs); None = all the time since `since`."""
     import time as _t
     now = now or _t.time()
     all_rows = []
@@ -148,13 +151,16 @@ def stats_detail(trades: list[dict], events: list[dict], since: float, recover_w
 
     # --- held: since when, resets, bets per day
     resets = [e for e in events if e.get("kind") in ("reset", "paper_reset")]
-    held = {"since": since or None, "secs": round(now - since) if since else None,
+    held = {"since": since or None,
+            "secs": round(held_secs) if held_secs is not None else (round(now - since) if since else None),
             "first": rows[0]["placed"] if rows else None, "last": rows[-1]["placed"] if rows else None,
             "resets": [{"time": e.get("time", ""), "text": e.get("text", "")} for e in resets[-20:]],
             "by_day": _group(rows, lambda r: r["placed"][:10] or None)}
 
     # --- bet in: rounds since, gaps between bets
-    rounds = int((now - since) // round_len) + 1 if since else None
+    rounds = held_rounds if held_rounds is not None else (int((now - since) // round_len) + 1 if since else None)
+    if rounds is not None:
+        rounds = max(rounds, len(rows))
     gaps = [int(r["missed"]) for r in rows[1:] if str(r["missed"] or "").isdigit()]
     gap_rows = [r for r in rows[1:] if str(r["missed"] or "").isdigit()]
     big = max(gap_rows, key=lambda r: int(r["missed"]), default=None)

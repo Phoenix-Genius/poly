@@ -113,7 +113,8 @@ def _ask(mid: float) -> float:
 
 
 def entry_for(cfg, rnd: dict, side: Optional[str] = None) -> Optional[tuple]:
-    """(seconds into the round, side, price paid) where the bot would have bought in this round, or None.
+    """(seconds into the round, side, price paid, entry) where the bot would have bought in this round, or None.
+    entry = the way the side's price came into the Price range: "below", "above" or "unknown" (History's Entry).
     side mode needs the `side` the Side mode picked (the conditions must be true for it); in conditions mode the
     conditions pick it."""
     length = rnd["end"] - rnd["start"]
@@ -130,26 +131,25 @@ def _entry_conditions(cfg, rnd: dict, opens: float, closes: float, cap: float,
         return None
     length = rnd["end"] - rnd["start"]
     step = max(COND_STEP, int(length // 300))         # long rounds: about 300 checks
-    tracker = None
-    if price_entry(cfg) != "any":     # Price entry: watch the path from the round's start (seeded at 0.50, like the bot)
-        tracker, (lo, hi) = EntryTracker(), price_range(cfg)
-        tracker.watch_round(SimpleNamespace(up_token="up", down_token="down", start=0.5), 0.5)   # 0 = never
-        t = 0.0
-        while t < opens - 1e-9:
-            up = _price_at(h, t)
-            tracker.note("up", _ask(up), t + 1)
-            tracker.note("down", _ask(1 - up), t + 1)
-            t += step
+    # Price entry (and History's Entry column): watch the path from the round's start (seeded at 0.50, like the bot)
+    tracker, (lo, hi) = EntryTracker(), price_range(cfg)
+    use_entry = price_entry(cfg) != "any"
+    tracker.watch_round(SimpleNamespace(up_token="up", down_token="down", start=0.5), 0.5)   # 0 = never
+    t = 0.0
+    while t < opens - 1e-9:
+        up = _price_at(h, t)
+        tracker.note("up", _ask(up), t + 1)
+        tracker.note("down", _ask(1 - up), t + 1)
+        t += step
     prev = None
     t = opens
     while t <= closes + 1e-9:
         up = _price_at(h, t)
         asks = {"up": _ask(up), "down": _ask(1 - up)}
-        entry = None
-        if tracker is not None:
-            tracker.note("up", asks["up"], t + 1)
-            tracker.note("down", asks["down"], t + 1)
-            entry = {x: tracker.came_from(x, lo, hi) for x in ("up", "down")}
+        tracker.note("up", asks["up"], t + 1)
+        tracker.note("down", asks["down"], t + 1)
+        came = {x: tracker.came_from(x, lo, hi) for x in ("up", "down")}
+        entry = came if use_entry else None
         move = None
         if coin and (coin.get("a") or coin.get("c")):   # the 60 s TWAP's move, like the bot (else the close's)
             c = coin.get("a") or coin["c"]
@@ -169,7 +169,7 @@ def _entry_conditions(cfg, rnd: dict, opens: float, closes: float, cap: float,
             else:
                 fill = asks[s]
             if fill <= cap + 1e-9:
-                return t, s, fill
+                return t, s, fill, came[s] or "unknown"
         prev = asks
         t += step
     return None
@@ -180,7 +180,7 @@ def with_gap(e: Optional[tuple], gap: float, cap: float) -> Optional[tuple]:
     if e is None or not gap:
         return e
     price = min(0.99, max(0.01, round(e[2] + gap, 2)))
-    return None if price > cap + 1e-9 else (e[0], e[1], price)
+    return None if price > cap + 1e-9 else (e[0], e[1], price, *e[3:])
 
 
 def price_gap(rounds: list, bets: list) -> dict:
@@ -269,14 +269,15 @@ class RealFeed:
                 continue
             if r["start"] + e[0] < self.free_at:
                 continue                       # still waiting for the previous bet's result
-            t, side, price = e
+            t, side, price = e[:3]
             wait = settle_after(self.cfg, r)
             self.free_at = r["end"] + wait
             missed = k - self.last_bet_k - 1 if self.last_bet_k is not None else 0
             self.last_bet_k = k
             return price, r["result"] == side, {"round": r["start"], "end": r["end"], "slug": r.get("slug", ""),
                                                 "paid_at": r["end"] + wait, "side": side, "at": round(t),
-                                                "best": raw[2] if raw else price, "missed": missed}
+                                                "best": raw[2] if raw else price, "missed": missed,
+                                                "entry": e[3] if len(e) > 3 else "unknown"}
         raise ValueError("No past round had an entry with these settings: nothing to simulate.")
 
 

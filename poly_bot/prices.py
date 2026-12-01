@@ -1,11 +1,15 @@
 """Live coin prices and each round's "Price To Beat", for the move Bet mode.
 
-Polymarket's Up/Down rounds settle on Chainlink's price: Up wins if the price at the end is >= the price at the
-start (the "Price To Beat" on the round's page). Polymarket's real-time data socket pushes that same Chainlink price
-about once a second (topic crypto_prices_chainlink, e.g. symbol "btc/usd"), and on subscribing sends the last minute
-or so of it. One socket for the whole app keeps every watched coin's prices of the last 15 minutes, so a round's
-Price To Beat is simply the price at its start second (checked against Polymarket's own number). A round that started
-before the app was watching (e.g. right after a restart) asks Polymarket's crypto-price endpoint once instead.
+Polymarket's Up/Down rounds settle on Chainlink's price (a 60 s TWAP): Up wins if it is at the end >= at the start.
+Until 2026-11-30 the bots read that Chainlink price from Polymarket's free real-time socket (ws-live-data). Polymarket
+then moved price topics to PolyBolt (ws-live-v2), which needs CLOB API credentials and, for Chainlink, a paid
+Chainlink Data Streams key; the old socket only answers "Price topics moved to PolyBolt". So the prices now come from
+**Binance** (free, no key): its 1-second <COIN>USDT candles, live over one socket for the whole app
+(`<coin>usdt@kline_1s`), and the last ~16 minutes from its REST klines on connecting (so a round's start is known
+right after a restart). Both ends of a Move (the coin now and its Price To Beat) are Binance 60 s TWAPs, so the
+USDT/USD gap between Binance and Chainlink cancels out; the move is very close to Chainlink's, but not exact on tiny
+moves. A start or end older than the kept prices (1h+ rounds after a restart) is fetched from Binance's REST once.
+The replay (history.py) already uses Binance's candles, so the simulation and the bots now agree.
 
 Needs the `websockets` package (installed with the live-trading SDK); without it the move mode can't run.
 """
@@ -21,8 +25,10 @@ from typing import Optional
 
 from .markets import MarketError, get_json, iso
 
-URL = "wss://ws-live-data.polymarket.com"
-OPEN_API = "https://polymarket.com/api/crypto/crypto-price"
+URL = "wss://stream.binance.com:9443/stream"          # Binance's combined streams (free, no key)
+KLINES = "https://api.binance.com/api/v3/klines"       # its REST candles: the backfill and old moments
+BACKFILL = 1000                # 1 s candles asked on connecting (Binance's most per request: ~16 min)
+OPEN_API = "https://polymarket.com/api/crypto/crypto-price"   # Polymarket's own (Chainlink) numbers: not used to trade
 KEEP_SEC = 20 * 60             # a 15m round's TWAP Price To Beat needs the minute before it
 PING_SEC = 5
 FRESH_SEC = 15                 # a price older than this isn't "live" any more
@@ -39,6 +45,18 @@ log = logging.getLogger("prices")
 
 def symbol(coin: str) -> str:
     return f"{coin.lower()}/usd"
+
+
+def pair(sym: str) -> str:
+    """"btc/usd" -> Binance's "BTCUSDT"."""
+    return sym.split("/")[0].upper() + "USDT"
+
+
+def binance_seconds(coin: str, start: float, end: float) -> dict[int, float]:
+    """{unix second: close} of Binance's 1 s candles from start to end (REST; at most BACKFILL seconds)."""
+    rows = get_json(KLINES, {"symbol": pair(symbol(coin)), "interval": "1s", "startTime": int(start) * 1000,
+                             "endTime": int(end) * 1000, "limit": BACKFILL})
+    return {int(r[0]) // 1000: float(r[4]) for r in rows or []}
 
 
 class PriceFeed:
@@ -69,9 +87,10 @@ class PriceFeed:
             ws = self._ws
         if new and ws is not None:
             try:
-                ws.send(json.dumps({"action": "subscribe", "subscriptions": [_sub(sym)]}))
+                ws.send(json.dumps({"method": "SUBSCRIBE", "params": [_stream(sym)], "id": 1}))
             except Exception:  # noqa: BLE001 - the reader thread reconnects with every symbol
                 pass
+            threading.Thread(target=self._backfill, args=([sym],), daemon=True).start()
         if self._thread is None or not self._thread.is_alive():
             self._thread = threading.Thread(target=self._run, name="price-feed", daemon=True)
             self._thread.start()
@@ -94,10 +113,28 @@ class PriceFeed:
         if self.clock() < r.start - TWAP_TO:
             return None
         value = self.twap(coin, r.start)
+        if value is None:
+            value = self._rest_twap(coin, r.start, key)
         if value is not None:
             with self._lock:
                 self._opens[key] = value
         return value
+
+    def _rest_twap(self, coin: str, at: float, key: str) -> Optional[float]:
+        """The 60 s TWAP at `at` from Binance's REST candles (a moment older than the kept prices); asked at most
+        once a minute per key."""
+        if self.clock() < at + 5:
+            return None                               # still being streamed: wait for the socket
+        with self._lock:
+            if self.clock() - self._asked.get(key, 0) < 60:
+                return None
+            self._asked[key] = self.clock()
+        try:
+            got = binance_seconds(coin, at - TWAP_FROM, at - TWAP_TO)
+        except (MarketError, TypeError, ValueError, IndexError):
+            return None
+        vals = [got[s] for s in range(int(at) - TWAP_FROM, int(at) - TWAP_TO + 1) if s in got]
+        return sum(vals) / len(vals) if len(vals) >= TWAP_MIN_POINTS else None
 
     def settle_prices(self, coin: str, r, timeframe: str) -> tuple[Optional[float], Optional[float], bool]:
         """(coin now, Price To Beat, exact): the 60 s TWAPs the round settles on when the feed covers them, else
@@ -121,8 +158,8 @@ class PriceFeed:
         return None
 
     def price_to_beat(self, coin: str, r, timeframe: str) -> Optional[float]:
-        """Round r's Price To Beat: the price at its start second, from the feed, else Polymarket's endpoint
-        (asked at most once a minute per round: it answers 429 when asked often)."""
+        """Round r's Price To Beat: the price at its start second, from the feed, else Binance's candle for that
+        second (asked at most once a minute per round)."""
         with self._lock:
             if r.slug in self._opens:
                 return self._opens[r.slug]
@@ -138,10 +175,9 @@ class PriceFeed:
                 return None
             self._asked[r.slug] = self.clock()
         try:
-            got = get_json(OPEN_API, {"symbol": coin.upper(), "eventStartTime": iso(r.start),
-                                      "variant": VARIANT.get(timeframe, "fiveminute"), "endDate": iso(r.end)})
-            value = float(got["openPrice"]) if got and got.get("openPrice") else None
-        except (MarketError, KeyError, TypeError, ValueError):
+            got = binance_seconds(coin, r.start, r.start)
+            value = got.get(int(r.start))
+        except (MarketError, KeyError, TypeError, ValueError, IndexError):
             value = None
         if value is not None:
             with self._lock:
@@ -149,18 +185,18 @@ class PriceFeed:
         return value
 
     def close_price(self, coin: str, start: float, end: float, timeframe: str) -> Optional[float]:
-        """The coin's price at a round's end (what it settled on): the feed's price at the end second (kept 15 min),
-        else Polymarket's endpoint once the round is complete."""
+        """The coin's price at a round's end: the feed's price at the end second (kept 20 min), else Binance's
+        candle for that second."""
         with self._lock:
             series = self._series.get(symbol(coin)) or {}
             for s in range(int(end), int(end) - 3, -1):
                 if s in series:
                     return series[s]
+        if self.clock() < end + 2:
+            return None
         try:
-            got = get_json(OPEN_API, {"symbol": coin.upper(), "eventStartTime": iso(start),
-                                      "variant": VARIANT.get(timeframe, "fiveminute"), "endDate": iso(end)})
-            return float(got["closePrice"]) if got and got.get("completed") and got.get("closePrice") else None
-        except (MarketError, KeyError, TypeError, ValueError):
+            return binance_seconds(coin, end, end).get(int(end))
+        except (MarketError, KeyError, TypeError, ValueError, IndexError):
             return None
 
     # --- the socket ---------------------------------------------------------------------------------------
@@ -168,16 +204,16 @@ class PriceFeed:
         from websockets.sync.client import connect
         while True:
             try:
-                with connect(URL, open_timeout=10) as ws:
+                with self._lock:
+                    syms = sorted(self._symbols)
+                with connect(URL + "?streams=" + "/".join(_stream(x) for x in syms), open_timeout=10) as ws:
                     with self._lock:
-                        subs = [ALL] + [_sub(s) for s in self._symbols]
                         self._ws = ws
-                    ws.send(json.dumps({"action": "subscribe", "subscriptions": subs}))
+                    self._backfill(syms)                     # the minutes before: Price To Beat right away
                     next_ping = time.time() + PING_SEC
                     self._got = time.time()
                     while True:
-                        if time.time() >= next_ping:
-                            ws.send("PING")
+                        if time.time() >= next_ping:          # Binance pings us; the library answers
                             next_ping = time.time() + PING_SEC
                             self._prune()
                         if time.time() - self._got > STALL_SEC:
@@ -195,30 +231,42 @@ class PriceFeed:
             time.sleep(3)
 
     def _handle(self, msg) -> None:
+        """A Binance kline message: {"stream": "btcusdt@kline_1s", "data": {"e": "kline", "k": {"s": "BTCUSDT",
+        "t": open ms, "c": "close", ...}}}; the second's close is the price at that second."""
         if not isinstance(msg, str) or not msg.startswith("{"):
             return
         try:
             data = json.loads(msg)
-        except ValueError:
+            k = (data.get("data") or data).get("k") or {}
+            sym = str(k["s"]).lower().removesuffix("usdt") + "/usd"
+            sec, v = int(k["t"]) // 1000, float(k["c"])
+        except (ValueError, KeyError, TypeError, AttributeError):
             return
-        p = data.get("payload") or {}
-        sym = (p.get("symbol") or "").lower()        # updates and the backfill on subscribing both carry it
-        points = p["data"] if isinstance(p.get("data"), list) else [p] if "value" in p else []
-        if not sym or not points:
-            return
+        self._add(sym, {sec: v})
+
+    def _add(self, sym: str, points: dict) -> None:
         with self._lock:
-            if sym not in self._symbols:             # ALL streams every coin: keep the watched ones
+            if sym not in self._symbols:
                 return
             series = self._series.setdefault(sym, {})
             self._got = time.time()
-            for d in points:
-                try:
-                    sec, v = int(d["timestamp"]) // 1000, float(d["value"])
-                except (KeyError, TypeError, ValueError):
-                    continue
+            for sec, v in points.items():
                 series[sec] = v
                 if sec >= self._last.get(sym, (0, 0))[0]:
                     self._last[sym] = (sec, v)
+
+    def _backfill(self, syms) -> None:
+        """The last BACKFILL seconds of each coin from Binance's REST candles (after a connect or a new coin)."""
+        now = int(self.clock())
+        for sym in syms:
+            try:
+                got = binance_seconds(sym.split("/")[0], now - BACKFILL, now)
+            except (MarketError, TypeError, ValueError, IndexError) as e:
+                log.info("price feed: no backfill for %s: %s", sym, e)
+                continue
+            with self._lock:                          # the socket's newer prices win over the REST candles
+                last = self._last.get(sym, (0, 0))[0]
+            self._add(sym, {s: v for s, v in got.items() if s < last or not last})
 
     def _prune(self) -> None:
         cut = self.clock() - KEEP_SEC
@@ -241,7 +289,9 @@ class Recorder:
         self._lock = threading.Lock()
 
     def start(self) -> None:
-        threading.Thread(target=self._run, name="price-recorder", daemon=True).start()
+        # Off since 2026-11-30: Polymarket's free socket stopped streaming Chainlink prices (moved to PolyBolt, which
+        # needs a Chainlink Data Streams key). The files recorded so far stay; _run is kept for a future key.
+        log.info("price recorder: off (Polymarket's Chainlink prices now need a key); the recorded files stay")
 
     def _run(self) -> None:
         try:
@@ -337,9 +387,6 @@ class Recorder:
 # Every coin's live price. A symbol-filtered subscription streams live prices for only one symbol per connection
 # (a second coin gets its backfill, then nothing), so live prices come from this unfiltered one; the filtered
 # ones (_sub) are still sent for the last minute of prices they backfill on subscribing.
-ALL = {"topic": "crypto_prices_chainlink", "type": "*", "filters": ""}
-
-
-def _sub(sym: str) -> dict:
-    # no spaces: the server matches the filter text exactly (with a space it sends the backfill but no updates)
-    return {"topic": "crypto_prices_chainlink", "type": "*", "filters": json.dumps({"symbol": sym}, separators=(",", ":"))}
+def _stream(sym: str) -> str:
+    """"btc/usd" -> Binance's 1 s candle stream "btcusdt@kline_1s"."""
+    return pair(sym).lower() + "@kline_1s"

@@ -216,7 +216,7 @@ class ConditionsEngineTest(unittest.TestCase):
             path[i] = 5.0                                # back to $5 for a while
         rnd = {"start": 0, "end": 300, "result": "up", "h": [[0, 0.5], [240, 0.8], [300, 0.95]],
                "coin": {"o": 64700.0, "k": [], "c": path, "s": 1}}
-        t, side, price = entry_for(c, rnd)
+        t, side, price = entry_for(c, rnd)[:3]
         self.assertEqual((t, side), (240, "up"))         # 210 s is in the window but only $5 up until 240 s
         self.assertAlmostEqual(price, 0.81)              # Up at the next recorded point + 1 cent
         self.assertIsNone(entry_for(c, {**rnd, "coin": None}))
@@ -241,7 +241,7 @@ class ConditionsEngineTest(unittest.TestCase):
         c = cfg(cond_price="and", cond_price_min=0.75, cond_price_max=0.95)
         self.assertFalse(needs_coin(c))
         rnd = {"start": 0, "end": 300, "result": "down", "h": [[0, 0.5], [60, 0.4], [120, 0.2], [300, 0.1]]}
-        t, side, price = entry_for(c, rnd)
+        t, side, price = entry_for(c, rnd)[:3]
         self.assertEqual(side, "down")
         self.assertTrue(0.75 <= price <= 0.81)
 

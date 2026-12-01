@@ -1,7 +1,10 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from poly_bot import prices
 from poly_bot.prices import PriceFeed, Recorder
 
 DAY = 1794700800          # a UTC midnight
@@ -34,15 +37,36 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual([p.name for p in d.iterdir()], ["btc"])
 
 
+def kline(pair, sec, close):
+    return json.dumps({"stream": pair.lower() + "@kline_1s", "data": {"e": "kline", "k": {"s": pair, "t": sec * 1000,
+                                                                                       "c": str(close), "x": True}}})
+
+
 class PriceFeedTest(unittest.TestCase):
-    def test_keeps_watched_coins_from_the_all_coins_stream(self):
+    def test_keeps_watched_coins_from_binance_klines(self):
         f = PriceFeed(clock=lambda: DAY + 1)
         f._symbols = {"btc/usd", "eth/usd"}           # watched (without starting the socket)
-        for sym, v in (("btc/usd", 64000.5), ("eth/usd", 1800.25), ("doge/usd", 0.2)):
-            f._handle('{"payload":{"symbol":"%s","timestamp":%d000,"value":%s}}' % (sym, DAY, v))
+        for pair, v in (("BTCUSDT", 64000.5), ("ETHUSDT", 1800.25), ("DOGEUSDT", 0.2)):
+            f._handle(kline(pair, DAY, v))
+        f._handle('{"result": null, "id": 1}')        # a SUBSCRIBE answer
         self.assertEqual(f.price("BTC"), 64000.5)
         self.assertEqual(f.price("ETH"), 1800.25)
         self.assertNotIn("doge/usd", f._series)
+
+    def test_backfill_from_rest_then_the_socket_wins(self):
+        f = PriceFeed(clock=lambda: DAY + 10)
+        f._symbols = {"btc/usd"}
+        f._handle(kline("BTCUSDT", DAY + 9, 64009.0))
+        rest = {DAY + i: 63000.0 + i for i in range(-990, 11)}
+        with mock.patch.object(prices, "binance_seconds", lambda coin, a, b: rest):
+            f._backfill(["btc/usd"])
+        self.assertEqual(f._series["btc/usd"][DAY - 500], 62500.0)              # the minutes before: from REST
+        self.assertEqual(f._series["btc/usd"][DAY + 9], 64009.0)                # the socket's own price is kept
+        self.assertEqual(f.price("BTC"), 64009.0)
+
+    def test_streams_and_pairs(self):
+        self.assertEqual(prices._stream("btc/usd"), "btcusdt@kline_1s")
+        self.assertEqual(prices.pair("xrp/usd"), "XRPUSDT")
 
 
 class TwapTest(unittest.TestCase):
@@ -65,8 +89,20 @@ class TwapTest(unittest.TestCase):
         self.assertIsNone(f.twap("BTC", DAY))
         r = SimpleNamespace(slug="btc-updown-5m-x", start=DAY, end=DAY + 300)
         f._opens[r.slug] = 64000.0                                                # the spot Price To Beat
-        now, beat, exact = f.settle_prices("BTC", r, "5m")
+        with mock.patch.object(prices, "binance_seconds", mock.Mock(side_effect=prices.MarketError("offline"))):
+            now, beat, exact = f.settle_prices("BTC", r, "5m")
         self.assertEqual((now, beat, exact), (64100.0, 64000.0, False))
+
+    def test_an_old_start_comes_from_binance_rest_once(self):
+        from types import SimpleNamespace
+        f = self.feed(DAY + 3000)                                                  # a 1h round, 50 min in
+        f._series["btc/usd"] = {DAY + 3000 - i: 65000.0 for i in range(0, 900)}
+        r = SimpleNamespace(slug="btc-updown-1h-x", start=DAY, end=DAY + 3600)
+        got = mock.Mock(return_value={DAY + i: 64000.0 + i for i in range(-62, -2)})
+        with mock.patch.object(prices, "binance_seconds", got):
+            self.assertAlmostEqual(f.twap_to_beat("BTC", r), 64000.0 + (-62 - 3) / 2)
+            self.assertAlmostEqual(f.twap_to_beat("BTC", r), 64000.0 + (-62 - 3) / 2)   # kept
+        self.assertEqual(got.call_count, 1)
 
 
 if __name__ == "__main__":

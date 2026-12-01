@@ -4,6 +4,75 @@ Every change, newest first. See AGENTS.md for the rules (what / why / how / test
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-01
+
+### ⏱ Held and Bet in count only while the bot runs
+- **What:** the Statistics tile's **Held** and **Bet in** (and their details, and 📊 Compare's Held) counted all the
+  time since the first Start after Reset, stopped or not: Turtle, stopped since 11-17, showed "Held 14d 19h" and
+  "Bet in 4263/14 rounds - 0%". Now they count only the time the bot was running and the rounds it ran in (Turtle:
+  about 18h and 222 rounds). A bot that was stopped for days keeps its old numbers until it runs again.
+- **Why:** the owner asked: count only while running, not stopped, for Held and Bet in.
+- **How:** `strategy.Ladder` keeps `run_secs`, `run_rounds` (each round once: `run_last`, so a restart in the same
+  round isn't counted twice) and `run_from` (the run going on). `Bot.on_start` opens a run (a resume after an app
+  restart keeps it; a run that never ended cleanly is closed at the state file's last save), `Bot.run` closes it
+  when the bot stops. `held_secs()` / `held_rounds()` go to the page as `held_secs` / `held_rounds` (status, stats,
+  compare); `heldFor()` and `betInRounds()` in index.html use them. States saved before this are rebuilt once from
+  bot.log (`_runs_from_log`: "Started:" to the next "Stopped", since the last Reset).
+- **Tests:** tests/test_held_time.py (ladder counts, restart in one round, engine stop + reload, bot.log rebuild).
+
+### ↗ History: Entry column (the way the price came into the Price range)
+- **What:** the bot's History, the all-bots 📋 History and the simulation's History (run 1) have a new **Entry**
+  column: **↗ below** (the bought side's price was under the Price range and rose into it), **↘ above** (it was over
+  the range and fell into it) or **? unknown** (it hadn't been outside the range yet, e.g. the bot started
+  mid-round). Bets from before this change show a dash. Works for every bot, whether Price entry is set or not.
+- **Why:** the owner asked to see each bet's price entry (above / below / unknown) to compare how they do.
+- **How:** the same rule as the Price entry setting (`strategy.EntryTracker.came_from`, range = Price from-to, empty
+  = 0.50-0.95, 0.02 outside counts). `engine._enter` now feeds the tracker on every check (before only with Price
+  entry on) and `_buy` saves `bet["entry"]` (`_entry_of`); the trade log gets an `entry` column (trades.COLUMNS, old
+  logs are upgraded with it empty). `simulate.entry_for` returns a 4th value (the entry), carried by `with_gap` and
+  into run 1's log as `entry`. Page: `entryTd()` in index.html, used by all three tables. Not in the Hyperliquid
+  app: its trades have no Price range or Up/Down price to come into.
+- **Tests:** test_price_entry checks `bet["entry"]` ("below"/"above") and the replay's entry; tests that unpacked
+  `entry_for` take `[:3]`.
+
+### 📡 Move mode's coin price from Binance (Polymarket's free price stream was switched off)
+- **What:** Move-mode bots (e.g. all 90 RaMoEn bots) never bet: "Waiting: no live price / Price To Beat yet", and the
+  log said "price feed: no price for 8s, reconnecting" hundreds of times an hour. Polymarket's free real-time socket
+  (ws-live-data) now only answers "Price topics moved to PolyBolt (wss://ws-live-v2.polymarket.com/ws)", and PolyBolt
+  needs CLOB API credentials for every price (Chainlink, Binance, Pyth: `auth_required`) plus a paid Chainlink Data
+  Streams key for Chainlink. The owner chose Binance (free). Move bots bet again right after the restart.
+- **How:** `prices.PriceFeed` reads Binance's 1 s candles: one socket for the whole app
+  (`wss://stream.binance.com:9443/stream?streams=btcusdt@kline_1s/...`, a new coin is added with SUBSCRIBE), and on
+  connecting the last 1000 s from REST klines (`_backfill`, so a round's start is known right after a restart; the
+  socket's newer prices win). Both ends of a Move are Binance 60 s TWAPs (the USDT/USD gap cancels: live check
+  Binance − Chainlink Price To Beat = +$15.39, the move itself matches); a start older than the kept prices (1h+
+  rounds) comes from REST once (`_rest_twap`), and `price_to_beat()` / `close_price()` fall back to Binance's candle
+  for that second instead of Polymarket's Chainlink endpoint (no mixing of the two). The replay already used Binance,
+  so the simulation and the bots now agree. `Recorder` (research copy of every Chainlink price) is off: there is no
+  free Chainlink stream any more; the files so far stay. The Move help text says Binance.
+- **Tests:** `tests/test_prices_recorder.py`: Binance kline messages (watched coins only, a SUBSCRIBE answer
+  ignored), backfill then the socket wins, stream names, a gap falls back to spot without the network, an old start
+  from REST once. All tests pass. Live: 1011 s kept right after starting, exact TWAPs; after the restart 0 stalls,
+  149 bots started, and 31 bets in the first 90 s (RaMoEn: "BTC $-15.00 from the Price To Beat").
+
+### 🚦 Polymarket 429 (Too Many Requests): answers shared by every bot
+- **What:** with 224 bots (bulk tests), every bot page said "Polymarket not reachable, retrying ... HTTP Error 429:
+  Too Many Requests", and after a restart 149 bots logged "Couldn't start again after the app restarted". Now the
+  bots share Polymarket's answers, and a bot that can't start after a restart is tried again.
+- **Why:** each bot asked Polymarket itself about once a second: the round list (Gamma `/events`) and both sides'
+  order books (CLOB `/book`): about 670 requests a second for 224 BTC 5m bots asking the same thing. At a restart
+  every bot also looked up the series id (Gamma `/series`) at once.
+- **How:** `markets.Polymarket._cached(key, ttl, fetch, until)`: one request per key for every bot (a lock per key,
+  so 200 bots asking at once wait for one answer), kept `ttl` seconds; a failure is kept `ERROR_TTL` (2 s) so a
+  refusal isn't asked again by each bot. `open_rounds()` and `last_result()`: `ROUNDS_TTL` 5 s, and the round list is
+  asked again as soon as its first round ends. `best_asks()`: `ASKS_TTL` 1 s (a copy is returned). `series_id()`
+  goes through it too. `web.App.resume()`: bots that fail to start are tried again every `RESUME_GAP` (10 s), up to
+  `RESUME_TRIES` (60) times, in a background thread.
+- **Tests:** new `tests/test_pm_cache.py`: 200 threads asking at once make one request; asked again after the TTL
+  and at once when the first round ends; best asks shared for a second (and a caller can't change the shared copy);
+  a 429 isn't asked again by 50 callers. All tests pass. Live: after a restart, 0 429s, 0 "Couldn't start", and all
+  149 bots that should run started (the other 75 with a `.running` mark had stopped by themselves, e.g. idle stop).
+
 ## [1.4.34] - 2026-11-30
 
 ### 🔗 Bulk test: Vary sets the Fixed settings it needs

@@ -113,7 +113,7 @@ class SideReplayTest(unittest.TestCase):
         c = side(cond_time="and", cond_time_sec=0, cond_time_min_sec=200, cond_price="and",
                  cond_price_min=0.45, cond_price_max=0.55)
         rnd = {"start": 0, "end": 300, "result": "up", "h": [[0, 0.62], [60, 0.50], [120, 0.7], [300, 0.9]]}
-        t, s, price = entry_for(c, rnd, "up")
+        t, s, price = entry_for(c, rnd, "up")[:3]
         self.assertEqual(s, "up")
         self.assertTrue(30 < t <= 100 and 0.45 <= price <= 0.55)
         self.assertIsNone(entry_for(c, {**rnd, "h": [[0, 0.8], [300, 0.9]]}, "up"))   # never in range in the window

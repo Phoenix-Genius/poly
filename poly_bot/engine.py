@@ -27,7 +27,7 @@ from typing import Callable, Optional
 
 from .config import UNLIMITED, BotConfig, write_json
 from .markets import MarketError, Polymarket
-from .strategy import (EntryTracker, Ladder, buy_cap, choose_side, conditions_text, cost_of, entry_span, leader_of,
+from .strategy import (ROUND_SECONDS, EntryTracker, Ladder, buy_cap, choose_side, conditions_text, cost_of, entry_span, leader_of,
                        price_entry, price_range, side_blocked, sides_allowed, shares_for_book, sell_reason, sells,
                        walk_bids, streak_sizing, walk_asks)
 from .trades import append_trade, fix_trade
@@ -109,6 +109,8 @@ class Bot:
             if "since" not in (d.get("ladder") or {}):
                 self.ladder.since, self.ladder.ends = held[0], held[1]
             self.ladder.longest, self.ladder.cyc_bets = held[2], held[3]
+        if "run_secs" not in (d.get("ladder") or {}) and self.ladder.since:   # saved before running time was kept: from bot.log
+            self._runs_from_log()
         self.bet = d.get("bet")
         self.pending = d.get("pending") or {}
         self.done_round = d.get("done_round", "")
@@ -149,6 +151,40 @@ class Bot:
             return float(jst_unix(start) or 0.0) if start else 0.0, len(ends_at), longest, bets
         except (OSError, ValueError, KeyError):
             return 0.0, 0, 0, 0
+
+    def _runs_from_log(self) -> None:
+        """Held / Bet in for a state saved before they counted only running time: the bot's runs since the last
+        Reset from bot.log ("Started: ..." to the next "Stopped", JST). A run with no "Stopped" (the app was killed)
+        ends at its last line before the next start."""
+        from .charts import jst_unix
+        lad, length = self.ladder, ROUND_SECONDS.get(self.cfg.timeframe, 300)
+        try:
+            lines = (self.cfg.folder / "bot.log").read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return
+        runs, start, last = [], None, None
+        for line in lines:
+            at = jst_unix(line[:19])
+            if at is None:
+                continue
+            parts = line[20:].split(None, 1)
+            msg = parts[1] if len(parts) > 1 else ""
+            if msg.startswith("Started:"):
+                if start is not None:
+                    runs.append((start, last))
+                start = at
+            elif msg.startswith("Stopped") and start is not None:
+                runs.append((start, at))
+                start = None
+            if start is not None:
+                last = at
+        if start is not None:
+            runs.append((start, last))
+        for a, b in runs:
+            if b > lad.since:                     # only the time since the last Reset
+                lad.run_from = max(a, lad.since)
+                lad.run_stop(b, length)
+        lad.run_from = 0.0
 
     def _last_bet_at(self) -> float:
         """When the newest bet in History was placed (unix), 0 for none: active_at for a state saved before it was kept."""
@@ -194,6 +230,13 @@ class Bot:
             self.active_at = self.clock()
         if not self.ladder.since:                     # the first Start after a Reset: held time counts from now
             self.ladder.since = self.clock()
+        if self.ladder.run_from and not resumed:      # the last run never ended cleanly: up to the last save
+            try:
+                end = self.state_path.stat().st_mtime
+            except OSError:
+                end = self.ladder.run_from
+            self.ladder.run_stop(max(end, self.ladder.run_from), ROUND_SECONDS.get(self.cfg.timeframe, 300))
+        self.ladder.run_start(self.clock())           # Held / Bet in count while it runs (a resume keeps the run)
         self.save()
 
     def waits_at_step1(self) -> bool:
@@ -265,6 +308,8 @@ class Bot:
                 self.log.exception("Unexpected error; retrying")
             stop.wait(self.cfg.poll_interval_sec)
         self.phase = "halted" if self.halted else "idle"
+        self.ladder.run_stop(self.clock(), ROUND_SECONDS.get(self.cfg.timeframe, 300))   # stopped time isn't held
+        self.save()
         self.log.info("Stopped%s", f": {self.halt_message}" if self.halted else "")
 
     def tick(self) -> None:
@@ -573,7 +618,7 @@ class Bot:
             if bet.get("best_price") else "",
             "beat": bet.get("price_to_beat") or "", "coin_at_bet": bet.get("coin_at_bet") or self._coin_at(bet) or "",
             "coin_end": "" if sold else (self._coin_end(bet) or ""),
-            "result_by": "sold" if sold else "fast" if fast else "official",
+            "result_by": "sold" if sold else "fast" if fast else "official", "entry": bet.get("entry", ""),
             "fast_move": bet.get("fast_diff", "") if fast else "", **(sold or {})})
         self.log.info("%s %s: bet %s at %.3f, %s%s, %s$%.2f (total %s$%.2f)",
                       "WIN " if won else "LOSS", bet["title"], bet["side"].upper(), bet["price"],
@@ -639,10 +684,11 @@ class Bot:
         cap = buy_cap(cfg)
         prices = self.pm.best_asks(cur)
         entry = None
-        if price_entry(cfg) != "any":  # the way each side came into the Price range (socket + these checks)
+        for s, p in prices.items():    # the way each side came into the Price range (socket + these checks):
+            tracker.note(cur.token(s), p, self.clock())   # History's Entry column, and the Price entry setting
+        self._tracker = tracker
+        if price_entry(cfg) != "any":
             lo, hi = price_range(cfg)
-            for s, p in prices.items():
-                tracker.note(cur.token(s), p, self.clock())
             entry = {s: tracker.came_from(cur.token(s), lo, hi) for s in ("up", "down")}
         move = beat = None
         if "move" in cfg.conditions():
@@ -698,6 +744,13 @@ class Bot:
         self._buy(cur, side, price, cap, None, now, window_left)
         self._keep_beat(cur, beat)
 
+    def _entry_of(self, token: str) -> str:
+        """For History: "below" / "above" = the way the bought side's price came into the Price range (from/to;
+        empty = 0.50-0.95, the same rule as Price entry), "unknown" = it hasn't been outside the range yet."""
+        tracker = getattr(self, "_tracker", None) or self._entries
+        lo, hi = price_range(self.cfg)
+        return tracker.came_from(token, lo, hi) or "unknown"
+
     def _keep_beat(self, cur, beat: Optional[float]) -> None:
         if beat is not None and self.bet and self.bet["slug"] == cur.slug:
             self.bet["price_to_beat"] = beat          # shown with the live price while the bet runs
@@ -746,7 +799,7 @@ class Bot:
                     "start": cur.start, "end": cur.end, "placed": now, "url": cur.url, "best_price": price,
                     "last_result": last, "base_profit": sizing.base_profit_usd,
                     "fee_rate": cur.fee_rate, "fee_exponent": cur.fee_exponent,
-                    "condition_id": getattr(cur, "condition_id", "")}
+                    "condition_id": getattr(cur, "condition_id", ""), "entry": self._entry_of(cur.token(side))}
         feed = getattr(self.pm, "coin_prices", None)
         if feed is not None and getattr(feed, "available", False):   # for History's moves (after the order: no delay)
             try:

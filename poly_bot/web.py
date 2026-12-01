@@ -442,7 +442,8 @@ class Controller:
                "bet_chance": self.bet_chance(),
                "locked": self.locked_elsewhere, "wins": b.ladder.wins, "losses": b.ladder.losses,
                "budget": self.cfg.budget > 0, "archived": self.archived,
-               "held_since": b.ladder.since or None, "ladder_ends": b.ladder.ends, "longest": b.ladder.longest}
+               "held_since": b.ladder.since or None, "held_secs": b.ladder.held_secs(time.time()),
+               "ladder_ends": b.ladder.ends, "longest": b.ladder.longest}
         if full:
             phase, message = self._phase()
             bal = self.balance()
@@ -496,6 +497,8 @@ class Controller:
             "until_earn_left": round(b.until_earn_left(), 2),
             "streak_lost": round(b.ladder.streak_lost, 2), "wins": b.ladder.wins, "losses": b.ladder.losses,
             "held_since": b.ladder.since or None, "ladder_ends": b.ladder.ends,
+            "held_secs": b.ladder.held_secs(time.time()),     # running time only (stopped time not counted)
+            "held_rounds": b.ladder.held_rounds(time.time(), ROUND_LEN.get(self.cfg.timeframe, 300)),
             "longest": b.ladder.longest, "cycle_bets": b.ladder.cyc_bets, "trend": b.trend_now,
             "avg_entry": avg_entry(trades, b.ladder.since, b.bet),
             "all_wins": (aw := sum(1 for t in trades if t.get("side") == t.get("result"))),
@@ -565,8 +568,10 @@ class Controller:
     def stats(self) -> dict:
         """The Statistics tile's details (click a row): see stats.stats_detail()."""
         b = self.bot
+        length = ROUND_LEN.get(self.cfg.timeframe, 300)
         return stats_detail(with_gaps(read_trades(self.cfg.trade_log)), read_events(self.folder), b.ladder.since,
-                            self.cfg.recover_wins, ROUND_LEN.get(self.cfg.timeframe, 300))
+                            self.cfg.recover_wins, length, held_secs=b.ladder.held_secs(time.time()),
+                            held_rounds=b.ladder.held_rounds(time.time(), length))
 
     def balance_history(self) -> dict:
         """The Balance tile's chart: the balance bet by bet, money put in / taken out, and trading's share."""
@@ -1020,7 +1025,7 @@ class App:
                         "luck": 2 * (w * (1 - w) / n) ** 0.5 if n else None,
                         "pnl": round(pnl, 2), "roi": pnl / cost if cost else None, "max_bet": round(big, 2),
                         "worst_streak": worst, "ladder_ends": lad.ends, "longest": lad.longest,
-                        "held_since": since or None, "balance": None if (b := ctl.balance()) is None else round(b, 2)})
+                        "held_since": since or None, "held_secs": lad.held_secs(time.time()), "balance": None if (b := ctl.balance()) is None else round(b, 2)})
         return {"bots": out}
 
     def archive(self, bot_id: str) -> dict:
@@ -1075,14 +1080,36 @@ class App:
             if c.running:
                 c.stop(keep_mark=True)
 
+    RESUME_TRIES, RESUME_GAP = 60, 10.0  # a bot that can't start after a restart (e.g. Polymarket's 429) is tried again
+
     def resume(self) -> None:
-        for c in self.controllers.values():
-            if c.should_resume and not c.running:
-                try:
-                    c.start(resumed=True)
-                    log.info("Started bot %s again (it was running when the app stopped)", c.id)
-                except Exception as e:  # noqa: BLE001 - one bot's problem mustn't keep the app down
-                    c.log.warning("Couldn't start again after the app restarted: %s", e)
+        left = self._resume_once([c for c in self.controllers.values() if c.should_resume and not c.running], 1)
+        if left:
+            threading.Thread(target=self._resume_later, args=(left,), name="resume-retry", daemon=True).start()
+
+    def _resume_once(self, todo: list, attempt: int) -> list:
+        """Start each bot again; the ones that failed."""
+        failed = []
+        for c in todo:
+            if c.running or not c.should_resume:
+                continue
+            try:
+                c.start(resumed=True)
+                log.info("Started bot %s again (it was running when the app stopped)", c.id)
+            except Exception as e:  # noqa: BLE001 - one bot's problem mustn't keep the app down
+                failed.append(c)
+                if attempt == 1 or attempt == self.RESUME_TRIES:
+                    c.log.warning("Couldn't start again after the app restarted%s: %s",
+                                  "; trying again every %.0f s" % self.RESUME_GAP if attempt == 1 else ", gave up", e)
+        return failed
+
+    def _resume_later(self, todo: list) -> None:
+        for attempt in range(2, self.RESUME_TRIES + 1):
+            time.sleep(self.RESUME_GAP)
+            todo = self._resume_once(todo, attempt)
+            if not todo:
+                log.info("Every bot is running again")
+                return
 
 
 def schema() -> dict:
